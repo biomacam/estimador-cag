@@ -115,6 +115,29 @@ class Settings(BaseSettings):
     AGENT_SEARCH_TOP_K: int = Field(default=5, gt=0)
     AGENT_SEARCH_DISTANCE_THRESHOLD: float = 0.6
 
+    # --- Per-task hours by vector search (app/rag/task_hours.py) ---
+    # Neighbours per task search over the historical_task corpus.
+    TASK_HOURS_TOP_K: int = Field(default=5, gt=0)
+    # Cosine-distance floor: a task whose nearest historical task is farther than
+    # this gets NO hours (has_match=False) instead of a low-confidence guess.
+    TASK_HOURS_DISTANCE_THRESHOLD: float = 0.45
+    # When the neighbours disagree beyond this coefficient of variation, emit an
+    # hour RANGE with a reason instead of hiding the conflict in a point estimate.
+    SYNTHESIS_ENABLED: bool = True
+    SYNTHESIS_CONTRADICTION_THRESHOLD: float = Field(default=0.35, ge=0.0)
+
+    # --- Estimation graph (app/graph, POST /v1/estimate/graph) ---
+    # Extraction + classification are cheap structured calls. The consolidation
+    # must reliably fill numeric fields (gpt-4o-mini tends to leave engineer_days
+    # null), so it defaults to the stronger gpt-4o.
+    GRAPH_EXTRACTION_MODEL: str = "gpt-4o-mini"
+    GRAPH_GENERATION_MODEL: str = "gpt-4o"
+    # Logfire service name for the traces. LOGFIRE_TOKEN (write token) can live in
+    # .env or the process environment; without it spans run but nothing is
+    # exported, so observability never breaks startup.
+    LOGFIRE_SERVICE_NAME: str = "estimador-cag"
+    LOGFIRE_TOKEN: str | None = None
+
     @model_validator(mode="after")
     def _salt_must_be_set_in_production(self) -> "Settings":
         if self.APP_ENV == "production" and self.PSEUDONYM_HASH_SALT == "change-me-in-prod":

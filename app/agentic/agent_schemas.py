@@ -1,33 +1,33 @@
-"""Schemas for the hand-written agent.
+"""Schemas for the hand-written agents.
 
-Three families of models live here:
+Four families of models live here:
 
 * **Tool argument models** (``SearchBudgetsArgs`` …) — every
   ``json.loads(function_call.arguments)`` is validated into one of these BEFORE the
   tool runs, so a malformed or hallucinated argument raises a
   ``pydantic.ValidationError`` the loop hands back to the model as an error string
   to self-correct from.
-* **Trace models** (``AgentStep`` / ``AgentTrace``) — the reasoning→action→
-  observation record of a run. ``AgentTrace.render`` prints the ``STEP N`` console
-  format.
-* **Result models** (``AgentComponent`` / ``AgentEstimate`` / ``AgentRunResult``)
-  — a deliberately LIGHT final estimate, distinct from the heavy RAG ``Estimate``.
-  The terminal ``responses.parse`` call in the loop fills ``AgentEstimate``.
+* **Trace models** (``AgentStep`` / ``AgentTrace``) — defined in
+  ``app.schemas.agent_trace`` (shared with the RAG response models) and
+  re-exported here.
+* **Single-shot result models** (``AgentComponent`` / ``AgentEstimate`` /
+  ``AgentRunResult``) — a deliberately LIGHT final estimate, distinct from the
+  heavy RAG ``Estimate``. The terminal ``responses.parse`` call in
+  ``agent_loop`` fills ``AgentEstimate``.
+* **Two-phase models** — phase 1 structure (``AgentStructure``: module→task tree,
+  no hours) and phase 2 hours recovery (``AgentTaskRef`` / ``AgentTaskDerivation`` /
+  ``AgentTaskHoursRun``), used by ``two_phase_loop``.
 """
 
 from __future__ import annotations
 
-import json
-import re
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Confidence = Literal["low", "medium", "high"]
+from app.schemas.agent_trace import AgentStep, AgentTrace  # re-export
 
-# A model may occasionally emit NUL or other control characters inside a malformed
-# unicode escape in a tool argument; strip them so they never poison the trace.
-_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+Confidence = Literal["low", "medium", "high"]
 
 
 class SearchBudgetsFilters(BaseModel):
@@ -84,43 +84,27 @@ class ValidateEstimateArgs(BaseModel):
     total_hours: float
 
 
-class AgentStep(BaseModel):
-    """One reason→act→observe step of the loop."""
+class DeriveTaskHoursNeighbor(BaseModel):
+    """One historical analog the agent found via ``search_budgets``.
 
-    step: int = Field(ge=1)
-    reasoning_summary: str | None = Field(
-        default=None,
-        description="Model reasoning summary for this step (Responses API reasoning summary).",
+    Copied straight from a ``search_budgets`` result item, never invented.
+    ``distance`` is what makes the consensus distance-weighted, so it is required.
+    """
+
+    estimated_hours: int = Field(ge=0)
+    distance: float = Field(ge=0.0)
+    source_id: int | None = None
+    budget_id: str | None = None
+
+
+class DeriveTaskHoursArgs(BaseModel):
+    """Validated arguments for the ``derive_task_hours`` tool."""
+
+    module: str = Field(min_length=1)
+    task: str = Field(min_length=1)
+    neighbors: list[DeriveTaskHoursNeighbor] = Field(
+        description="Historical analogs (from search_budgets) whose hours anchor this task."
     )
-    tool: str = Field(description="Name of the invoked tool.")
-    tool_args: dict[str, Any] = Field(
-        description="Arguments the model passed to the tool."
-    )
-    observation: str = Field(description="Human-readable summary of the tool result.")
-
-
-class AgentTrace(BaseModel):
-    """Ordered record of everything the agent did, for auditing."""
-
-    steps: list[AgentStep] = Field(default_factory=list)
-
-    def render(self) -> str:
-        """Render the trace in the ``STEP N`` console format."""
-        if not self.steps:
-            return "(no tool steps — the agent answered without calling any tool)"
-        blocks: list[str] = []
-        for s in self.steps:
-            reasoning = s.reasoning_summary or "(no reasoning summary emitted)"
-            args = _CONTROL_CHARS.sub(
-                "", json.dumps(s.tool_args, ensure_ascii=False, default=str)
-            )
-            blocks.append(
-                f"STEP {s.step}\n"
-                f"  reasoning:   {reasoning}\n"
-                f"  action:      {s.tool}({args})\n"
-                f"  observation: {s.observation}"
-            )
-        return "\n\n".join(blocks)
 
 
 class AgentComponent(BaseModel):
@@ -156,3 +140,92 @@ class AgentRunResult(BaseModel):
     stopped_reason: Literal["completed", "max_iterations", "no_final_estimate"] = (
         "completed"
     )
+
+
+# --------------------------------------------------------------------------- #
+# Two-phase agent — phase 1: structure proposal (no tools, no hours)          #
+# --------------------------------------------------------------------------- #
+class AgentTaskNode(BaseModel):
+    """One task the agent proposes inside a module (structure only, no hours)."""
+
+    name: str = Field(min_length=1)
+    description: str | None = Field(default=None, description="One-line scope of the task.")
+
+
+class AgentModuleNode(BaseModel):
+    """One functional module the agent proposes, decomposed into tasks."""
+
+    name: str = Field(min_length=1)
+    description: str | None = Field(default=None, description="What this module covers.")
+    tasks: list[AgentTaskNode] = Field(default_factory=list)
+
+
+class AgentStructure(BaseModel):
+    """Phase-1 output: the module→task tree, no hours, no sources.
+
+    Deliberately RAG-free: the conductor (``app.services.agent_estimation``) maps it
+    onto the RAG ``Estimate`` with ``engineer_days=None`` / ``grounded=False`` so
+    the per-task hours step derives the numbers afterwards.
+    """
+
+    modules: list[AgentModuleNode] = Field(default_factory=list)
+    confidence: Confidence
+    reasoning: str = Field(description="How the decomposition was reasoned.")
+
+
+# --------------------------------------------------------------------------- #
+# Two-phase agent — phase 2: hours recovery over the flagged tasks only       #
+# --------------------------------------------------------------------------- #
+class AgentTaskRef(BaseModel):
+    """A task the deterministic pass could not ground, plus why it was flagged."""
+
+    module: str
+    task: str
+    description: str | None = None
+    reason: str = Field(description="Why the deterministic pass flagged this task.")
+
+
+class AgentTaskDerivation(BaseModel):
+    """Hours the recovery agent derived for one flagged task.
+
+    ``has_match=False`` means the agent searched but still found nothing usable.
+    """
+
+    module: str
+    task: str
+    estimated_hours: int | None = Field(default=None, ge=0)
+    reliability: float | None = Field(default=None, ge=0.0, le=1.0)
+    has_match: bool = False
+
+
+class AgentTaskHoursRun(BaseModel):
+    """Everything the phase-2 recovery loop produced: the derivations + trace."""
+
+    derivations: list[AgentTaskDerivation] = Field(default_factory=list)
+    trace: AgentTrace
+    iterations: int = Field(ge=0, description="Number of Responses API round-trips.")
+    stopped_reason: Literal["completed", "max_iterations"] = "completed"
+
+
+__all__ = [
+    "AgentComponent",
+    "AgentEstimate",
+    "AgentModuleNode",
+    "AgentRunResult",
+    "AgentStep",
+    "AgentStructure",
+    "AgentTaskDerivation",
+    "AgentTaskHoursRun",
+    "AgentTaskNode",
+    "AgentTaskRef",
+    "AgentTrace",
+    "CalculateEstimateArgs",
+    "ComponentInput",
+    "Confidence",
+    "DeriveTaskHoursArgs",
+    "DeriveTaskHoursNeighbor",
+    "SearchBudgetsArgs",
+    "SearchBudgetsFilters",
+    "ValidateComponentInput",
+    "ValidateEstimateArgs",
+]

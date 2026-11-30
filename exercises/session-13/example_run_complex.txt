@@ -1,0 +1,58 @@
+==============================================================================
+ESTIMATION GRAPH RUN
+==============================================================================
+estimation_id : graph-sample_transcript_complex
+status        : needs_review
+
+REQUIREMENTS
+  - Develop backend for order management, route assignment, shipment tracking, and tariff calculation.
+  - Expose API for backend services.
+  - Integrate with SAP ERP for billing, customer synchronization, and item master management.
+  - Map IDocs and implement middleware layer for SAP integration.
+  - Develop mobile app for Android and iOS for delivery personnel.
+  - Mobile app must include delivery route overview, delivery confirmation with signature and photo.
+  - Implement offline mode for mobile app with synchronization upon connection restoration.
+  - Create analytics dashboard with KPIs for on-time deliveries, costs by route, and incidents.
+  - Enable filtering of analytics by zone and customer in the dashboard.
+  - Set up alerts for abnormal trends in analytics.
+
+COMPONENTS
+  - Order Management Backend [backend]
+  - API for Backend Services [backend]
+  - SAP ERP Integration [integration]
+  - Mobile Delivery App [mobile]
+  - Analytics Dashboard [analytics]
+
+BUDGET MATCHES (accumulator field)
+  - Order Management Backend: 26h (ref TASK-2024-0009, distance 0.5338)
+  - Order Management Backend: 28h (ref TASK-2022-0011, distance 0.5341)
+  - Order Management Backend: 35h (ref TASK-2025-0008, distance 0.5346)
+  - Order Management Backend: 38h (ref TASK-2022-0001, distance 0.5401)
+  - Order Management Backend: 31h (ref TASK-2022-0011, distance 0.5812)
+  - API for Backend Services: 32h (ref TASK-2025-0002, distance 0.5569)
+  - API for Backend Services: 35h (ref TASK-2023-0007, distance 0.5589)
+  - API for Backend Services: 38h (ref TASK-2025-0010, distance 0.5599)
+  - API for Backend Services: 38h (ref TASK-2025-0012, distance 0.5798)
+  - API for Backend Services: 33h (ref TASK-2022-0004, distance 0.5859)
+  - SAP ERP Integration: 47h (ref TASK-2024-0009, distance 0.5573)
+  - SAP ERP Integration: 50h (ref TASK-2025-0008, distance 0.5695)
+  - SAP ERP Integration: 45h (ref TASK-2025-0003, distance 0.5857)
+  - SAP ERP Integration: 31h (ref TASK-2022-0001, distance 0.5858)
+  - SAP ERP Integration: 45h (ref TASK-2022-0004, distance 0.5867)
+  - Analytics Dashboard: 32h (ref TASK-2022-0011, distance 0.4471)
+  - Analytics Dashboard: 29h (ref TASK-2024-0009, distance 0.451)
+  - Analytics Dashboard: 34h (ref TASK-2025-0008, distance 0.4671)
+  - Analytics Dashboard: 55h (ref TASK-2025-0003, distance 0.475)
+  - Analytics Dashboard: 38h (ref TASK-2025-0006, distance 0.4825)
+  (20 matches total)
+
+ESTIMATE
+  - Order Management Backend: 4d — Converted references to days: [3.25, 3.5, 4.375, 4.75, 3.875]. Median: 4
+  - API for Backend Services: 4d — Converted references to days: [4, 4.375, 4.75, 4.75, 4.125]. Median: 4
+  - SAP ERP Integration: 5d — Converted references to days: [5.875, 6.25, 5.625, 3.875, 5.625]. Median: 5
+  - Mobile Delivery App: unbudgeted — No references available for this component.
+  - Analytics Dashboard: 4d — Converted references to days: [4, 3.625, 4.25, 6.875, 4.75]. Median: 4
+  TOTAL: 17d (confidence medium)
+
+ERRORS / ISSUES
+  - 'Mobile Delivery App' has no historical reference (unbudgeted).

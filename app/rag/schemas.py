@@ -11,6 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.schemas.agent_trace import AgentTrace
+
 Scale = Literal["small", "medium", "large", "unknown"]
 Confidence = Literal["high", "medium", "low", "insufficient"]
 Relevance = Literal["primary", "supporting", "tangential"]
@@ -311,3 +313,150 @@ class GenerateResult(BaseModel):
         description="Per-line citation verification report.",
     )
     coherent: bool = Field(description="False when an insufficient estimate still carries numbers.")
+    agent_trace: AgentTrace | None = Field(
+        default=None,
+        description="The two-phase agent's trace when the structure was proposed by the "
+        "agent (None on the deterministic stages).",
+    )
+
+
+# ---- Per-task hours estimation by vector search ----------------------------
+#
+# A structure-only estimate has modules → tasks WITHOUT hours. Each task is
+# matched against the historical task corpus (chunk_type ``historical_task``);
+# the hours come from a distance-weighted consensus of the nearest neighbours,
+# with a reliability score. A task with no neighbour under the distance
+# threshold gets no hours (``has_match=False``).
+
+
+class TaskNeighbor(BaseModel):
+    """One historical task that matched the query task, for transparency."""
+
+    source_id: int = Field(description="DB id of the matched historical_task chunk.")
+    budget_id: str | None = Field(default=None, description="Traceable parent corpus id.")
+    estimated_hours: int = Field(ge=0, description="Hours recorded for this historical task.")
+    distance: float = Field(description="Cosine distance to the query task (lower = closer).")
+
+
+class HourRange(BaseModel):
+    """An hour RANGE emitted when the historical sources contradict.
+
+    A single weighted consensus hides disagreement (40h vs 90h → a misleading 65h
+    point); past the contradiction threshold the spread is surfaced instead.
+    """
+
+    low: int = Field(ge=0, description="Low end of the plausible hours.")
+    high: int = Field(ge=0, description="High end of the plausible hours.")
+    reason: str = Field(description="Why the sources disagree (the conflict, named).")
+
+
+class TaskHoursEstimate(BaseModel):
+    """Hours derived for one task from the historical task corpus.
+
+    ``has_match=False`` leaves ``estimated_hours``/``reliability`` null: the human
+    (or the recovery agent) must supply the number.
+    """
+
+    module: str = Field(description="Module the task belongs to (echoed back).")
+    task: str = Field(description="Task name (echoed back).")
+    estimated_hours: int | None = Field(
+        default=None, ge=0, description="Weighted-consensus hours, or null when no match."
+    )
+    reliability: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="0..1 confidence in the hours (closeness × neighbour agreement).",
+    )
+    has_match: bool = Field(description="Whether any neighbour crossed the distance threshold.")
+    dispersion: float | None = Field(
+        default=None,
+        ge=0.0,
+        description="Spread of neighbour hours (coefficient of variation); higher = less agreement.",
+    )
+    neighbors: list[TaskNeighbor] = Field(
+        default_factory=list, description="The historical tasks the hours were derived from."
+    )
+    hours_range: HourRange | None = Field(
+        default=None,
+        description="Present only when the historical sources contradict; the point "
+        "``estimated_hours`` still carries the consensus.",
+    )
+
+
+class TaskHoursTaskInput(BaseModel):
+    """One task to estimate (name + optional description)."""
+
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=1000)
+
+
+class TaskHoursModuleInput(BaseModel):
+    """One module with its tasks, as reviewed by the human before hours."""
+
+    name: str = Field(min_length=1, max_length=200)
+    tasks: list[TaskHoursTaskInput] = Field(default_factory=list, max_length=50)
+
+
+class TaskHoursResult(BaseModel):
+    """Per-task hours estimates, in the order the tasks were submitted."""
+
+    tasks: list[TaskHoursEstimate] = Field(default_factory=list)
+    agent_trace: AgentTrace | None = Field(
+        default=None,
+        description="The recovery agent's trace when it re-searched the tasks the "
+        "deterministic pass could not ground (empty-step trace when nothing needed "
+        "recovery; None on the purely deterministic path).",
+    )
+
+
+# ---- Two-phase agent endpoints (/v1/estimate/agent/*) ----------------------
+#
+# Same response models as the deterministic path (``GenerateResult`` /
+# ``TaskHoursResult``); only the request grows with optional per-run agent
+# knobs, each falling back to the ``AGENT_*`` / ``TASK_HOURS_*`` settings.
+
+AgentReasoningEffort = Literal["minimal", "low", "medium", "high"]
+
+
+class AgentStructureRequest(BaseModel):
+    """Payload for ``POST /v1/estimate/agent/structure`` (phase 1)."""
+
+    query: EstimationQuery
+    model: str | None = Field(
+        default=None, max_length=100, description="Override AGENT_MODEL for this run."
+    )
+    reasoning_effort: AgentReasoningEffort | None = Field(
+        default=None, description="Override AGENT_REASONING_EFFORT for this run."
+    )
+    persona: str | None = Field(
+        default=None,
+        max_length=2000,
+        description="Extra operator instructions appended to the agent system prompt.",
+    )
+
+
+class AgentHoursRequest(BaseModel):
+    """Payload for ``POST /v1/estimate/agent/hours`` (phase 2, hybrid)."""
+
+    modules: list[TaskHoursModuleInput] = Field(min_length=1, max_length=30)
+    model: str | None = Field(
+        default=None, max_length=100, description="Override AGENT_MODEL for this run."
+    )
+    reasoning_effort: AgentReasoningEffort | None = Field(
+        default=None, description="Override AGENT_REASONING_EFFORT for this run."
+    )
+    max_iterations: int | None = Field(
+        default=None, ge=1, le=20, description="Override AGENT_MAX_ITERATIONS (recovery safeguard)."
+    )
+    search_top_k: int | None = Field(
+        default=None, ge=1, le=30, description="Neighbours per search (else settings default)."
+    )
+    search_distance_threshold: float | None = Field(
+        default=None, ge=0.0, le=2.0, description="Cosine cutoff (else settings default)."
+    )
+    persona: str | None = Field(
+        default=None,
+        max_length=2000,
+        description="Extra operator instructions appended to the agent system prompt.",
+    )

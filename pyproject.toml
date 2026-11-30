@@ -48,6 +48,9 @@ dependencies = [
     "slowapi>=0.1.9",
     # Cross-encoder reranking (recall-then-rerank); pulls torch, loaded lazily at runtime
     "sentence-transformers>=3.0",
+    "langgraph>=1.2.24",
+    "langgraph-checkpoint-postgres>=3.2.1",
+    "logfire[fastapi,httpx]>=6.0.1",
 ]
 
 

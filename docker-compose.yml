@@ -35,6 +35,8 @@ services:
       - ./app:/app/app
       - ./data:/app/data
       - ./scripts:/app/scripts
+      # Sample transcripts and stubs used by scripts/run_graph_s13.py.
+      - ./exercises:/app/exercises
       - ./alembic:/app/alembic
       - ./alembic.ini:/app/alembic.ini
       # Cross-encoder weights (~450MB) survive container recreation.

@@ -202,6 +202,59 @@ embeddings and the locally cached cross-encoder. The lexical branch still finds
 no matches for these long project descriptions because `plainto_tsquery` requires
 all non-stop-word terms to occur in a single chunk.
 
+### Two-phase estimation agent
+
+Two endpoints (estimate API key, 15 requests/minute per key) drive the
+hand-written agent in two reviewable phases. The composition lives in
+`app/services/agent_estimation.py`:
+
+| Endpoint | Phase | Response |
+|---|---|---|
+| `POST /v1/estimate/agent/structure` | The agent decomposes an `EstimationQuery` brief into modules and tasks, with no tools and no hours. | `GenerateResult`: every line is ungrounded and has `engineer_days=null`, plus `agent_trace`. |
+| `POST /v1/estimate/agent/hours` | Hybrid: deterministic per-task consensus over `historical_task` chunks (`app/rag/task_hours.py`). The recovery agent re-searches only tasks with no match, contradictory analogs or low reliability. | `TaskHoursResult` plus the recovery `agent_trace`. |
+
+Both requests accept optional `model`, `reasoning_effort` and `persona`. The hours
+endpoint also accepts `max_iterations`, `search_top_k` and
+`search_distance_threshold`. Omitted values fall back to the `AGENT_*` and
+`TASK_HOURS_*` settings. The agent needs `OPENAI_API_KEY` (500 otherwise), and the
+hours phase needs an ingested `historical_task` corpus
+(`scripts/build_task_corpus.py`).
+
+### Estimation graph (LangGraph)
+
+`POST /v1/estimate/graph` (estimate API key, 10 requests/minute per key) runs the
+estimation flow as a LangGraph `StateGraph` (`app/graph/`):
+
+```
+START → extract_requirements → classify_components → search_budgets
+      → generate_estimate → validate_and_consolidate → END
+```
+
+- **State** (`app/graph/state.py`): a `TypedDict` where `budget_matches` and `errors`
+  are accumulators (`operator.add` reducer).
+- **Nodes** (`app/graph/nodes.py`): three structured LLM calls through
+  `LLMWrapper`, using `GRAPH_EXTRACTION_MODEL` for extraction and classification
+  and `GRAPH_GENERATION_MODEL` for the estimate. Retrieval reuses
+  `app/rag/agent_retrieval.py` over `historical_task` chunks. The final step is a
+  deterministic validation that sets `status` to `validated` or `needs_review`
+  through a conditional edge.
+- **Checkpointer** (`app/graph/checkpointer.py`): an `AsyncPostgresSaver` on the
+  same database as `DATABASE_URL`. On startup it creates its `checkpoint*` tables
+  next to pgvector. `estimation_id` is the `thread_id`. If Postgres is unreachable,
+  only this endpoint answers 503.
+- **Observability** (`app/graph/observability.py`): Logfire records one span per
+  node plus FastAPI and httpx spans. Nothing is exported without `LOGFIRE_TOKEN`.
+
+Async psycopg does not support Windows' default `ProactorEventLoop`. Outside
+Docker on Windows the checkpointer fails at startup and the endpoint answers 503.
+Inside Docker (Linux) it works. To run the graph locally use the CLI, which picks
+a compatible event loop:
+
+```powershell
+uv run python scripts/run_graph_s13.py --memory --stub   # no database; needs OPENAI_API_KEY
+uv run python scripts/run_graph_s13.py                   # Postgres checkpointer + real retrieval
+```
+
 ## Sesión 08 — Indexación vectorial y operación
 
 La migración deja `chunks` **sin índice vectorial** a propósito: el sequential scan es el baseline contra el que se mide el impacto del índice. Los índices HNSW (`vector` y `halfvec`) se crean en vivo con los snippets de `scripts/sql_s08/`; IVFFlat queda fuera de alcance.
