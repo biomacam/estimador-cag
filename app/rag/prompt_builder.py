@@ -59,22 +59,26 @@ def build_system_prompt() -> str:
     )
 
 
+def _brief(structured_query: EstimationQuery) -> str:
+    """Render the structured brief shared by every user turn."""
+    return "\n".join(
+        [
+            f"Function: {structured_query.function}",
+            f"Technologies: {', '.join(structured_query.technologies) or 'n/a'}",
+            f"Sector: {structured_query.sector or 'n/a'}",
+            f"Scale: {structured_query.scale}",
+            f"Country: {structured_query.country or 'n/a'}",
+            f"Regulations: {', '.join(structured_query.regulations) or 'n/a'}",
+            f"Constraints: {', '.join(structured_query.constraints) or 'n/a'}",
+        ]
+    )
+
+
 def build_user_message(context_block: str, structured_query: EstimationQuery) -> str:
     """Assemble the user turn: the structured brief plus the retrieved sources."""
-    brief_lines = [
-        f"Function: {structured_query.function}",
-        f"Technologies: {', '.join(structured_query.technologies) or 'n/a'}",
-        f"Sector: {structured_query.sector or 'n/a'}",
-        f"Scale: {structured_query.scale}",
-        f"Country: {structured_query.country or 'n/a'}",
-        f"Regulations: {', '.join(structured_query.regulations) or 'n/a'}",
-        f"Constraints: {', '.join(structured_query.constraints) or 'n/a'}",
-    ]
-    brief = "\n".join(brief_lines)
-
     return (
         "<project_brief>\n"
-        f"{brief}\n"
+        f"{_brief(structured_query)}\n"
         "</project_brief>\n"
         "\n"
         "<sources>\n"
@@ -83,4 +87,15 @@ def build_user_message(context_block: str, structured_query: EstimationQuery) ->
         "\n"
         "Produce the grounded estimate now, citing source ids for every "
         "quantitative claim."
+    )
+
+
+def build_structure_user_message(structured_query: EstimationQuery) -> str:
+    """User turn for structure-only generation: just the brief, no sources."""
+    return (
+        "<project_brief>\n"
+        f"{_brief(structured_query)}\n"
+        "</project_brief>\n"
+        "\n"
+        "Decompose this project into modules and tasks now. No hours, no sources."
     )

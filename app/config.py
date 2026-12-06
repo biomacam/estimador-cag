@@ -115,6 +115,47 @@ class Settings(BaseSettings):
     AGENT_SEARCH_TOP_K: int = Field(default=5, gt=0)
     AGENT_SEARCH_DISTANCE_THRESHOLD: float = 0.6
 
+    # --- Per-task hours by vector search (app/rag/task_hours.py) ---
+    # Neighbours per task search over the historical_task corpus.
+    TASK_HOURS_TOP_K: int = Field(default=5, gt=0)
+    # Cosine-distance floor: a task whose nearest historical task is farther than
+    # this gets NO hours (has_match=False) instead of a low-confidence guess.
+    TASK_HOURS_DISTANCE_THRESHOLD: float = 0.45
+    # When the neighbours disagree beyond this coefficient of variation, emit an
+    # hour RANGE with a reason instead of hiding the conflict in a point estimate.
+    SYNTHESIS_ENABLED: bool = True
+    SYNTHESIS_CONTRADICTION_THRESHOLD: float = Field(default=0.35, ge=0.0)
+
+    # --- Estimation graph (app/graph, POST /v1/estimate/graph) ---
+    # Extraction + classification are cheap structured calls. The consolidation
+    # must reliably fill numeric fields (gpt-4o-mini tends to leave engineer_days
+    # null), so it defaults to the stronger gpt-4o.
+    GRAPH_EXTRACTION_MODEL: str = "gpt-4o-mini"
+    GRAPH_GENERATION_MODEL: str = "gpt-4o"
+    # search_budgets fan-out: one parallel branch per component (Send API). False keeps
+    # the sequential loop (A/B baseline and rollback). The cap bounds concurrent
+    # embedding calls + DB sessions so a wide transcript cannot hit provider rate limits.
+    GRAPH_SEARCH_PARALLEL: bool = True
+    GRAPH_SEARCH_MAX_CONCURRENCY: int = Field(default=4, ge=1)
+    # Node resilience: transient failures (429/timeout/5xx/connection) are retried with
+    # exponential backoff + jitter, then the node falls back (FALLBACK_MODEL, then a
+    # deterministic estimate for generate_estimate). Timeouts are per node attempt.
+    GRAPH_RETRY_MAX_ATTEMPTS: int = Field(default=3, ge=1)
+    GRAPH_RETRY_INITIAL_INTERVAL_S: float = Field(default=0.5, ge=0.0)
+    GRAPH_NODE_TIMEOUT_S: float = Field(default=120.0, gt=0)
+    GRAPH_SEARCH_TIMEOUT_S: float = Field(default=30.0, gt=0)
+    # In-process circuit breaker per dependency (llm:<provider>, retrieval).
+    GRAPH_BREAKER_FAILURE_THRESHOLD: int = Field(default=5, ge=1)
+    GRAPH_BREAKER_RESET_TIMEOUT_S: float = Field(default=30.0, gt=0)
+    # Human-in-the-loop: when True a run that ends `needs_review` pauses at
+    # `human_review` (interrupt) until POST /v1/estimate/graph/{id}/resume.
+    GRAPH_HITL_ENABLED: bool = False
+    # Logfire service name for the traces. LOGFIRE_TOKEN (write token) can live in
+    # .env or the process environment; without it spans run but nothing is
+    # exported, so observability never breaks startup.
+    LOGFIRE_SERVICE_NAME: str = "estimador-cag"
+    LOGFIRE_TOKEN: str | None = None
+
     @model_validator(mode="after")
     def _salt_must_be_set_in_production(self) -> "Settings":
         if self.APP_ENV == "production" and self.PSEUDONYM_HASH_SALT == "change-me-in-prod":

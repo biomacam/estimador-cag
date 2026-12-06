@@ -7,6 +7,16 @@ from app.main import app
 
 
 @pytest.fixture(autouse=True)
+def _reset_circuit_breakers() -> Iterator[None]:
+    """Breakers are process-wide; never let one test's failures open another's."""
+    from app.services.circuit_breaker import reset_breakers
+
+    reset_breakers()
+    yield
+    reset_breakers()
+
+
+@pytest.fixture(autouse=True)
 def _disable_semantic_cache_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     """Most tests hit the real endpoint via the ``client`` fixture, which resolves
     ``get_semantic_cache()`` per request. Against a real Redis Stack that cache is
