@@ -36,16 +36,31 @@ def _no_structlog_logger_cache():
 
 
 class _FakeGraph:
-    def __init__(self, result: dict | None = None, error: Exception | None = None):
+    def __init__(
+        self,
+        result: dict | None = None,
+        error: Exception | None = None,
+        snapshot: SimpleNamespace | None = None,
+    ):
         self.result = result or {}
         self.error = error
-        self.calls: list[tuple[dict, dict]] = []
+        self.snapshot = snapshot
+        self.calls: list[tuple[object, dict]] = []
 
     async def ainvoke(self, state, config):
         self.calls.append((state, config))
         if self.error:
             raise self.error
         return self.result
+
+    async def aget_state(self, config):
+        return self.snapshot
+
+
+def _snapshot(*, next=(), values=None, interrupts=(), created_at="2026-01-01"):
+    return SimpleNamespace(
+        next=next, values=values or {}, interrupts=interrupts, created_at=created_at
+    )
 
 
 @pytest.fixture
@@ -143,7 +158,8 @@ def test_graph_run_returns_terminal_state_and_uses_estimation_id_as_thread(
     assert body["errors"]
     state, config = graph.calls[0]
     assert state == {"transcript": _BODY["transcript"], "estimation_id": "est-42"}
-    assert config == {"configurable": {"thread_id": "est-42"}}
+    assert config["configurable"] == {"thread_id": "est-42"}
+    assert body["state"] == "completed" and body["pending_gate"] is None
 
 
 def test_omitted_estimation_id_gets_a_fresh_uuid(api, key, monkeypatch):
@@ -155,3 +171,95 @@ def test_omitted_estimation_id_gets_a_fresh_uuid(api, key, monkeypatch):
     assert uuid.UUID(body["estimation_id"])
     assert graph.calls[0][1]["configurable"]["thread_id"] == body["estimation_id"]
     assert body["status"] == "needs_review"  # no status set → conservative default
+
+
+_GATE = SimpleNamespace(
+    value={
+        "gate": "validation_review",
+        "estimation_id": "est-9",
+        "estimate": {"total_engineer_days": 999},
+        "issues": ["Total 999d does not match the sum of components (60d)."],
+    }
+)
+
+
+def test_run_paused_at_the_human_gate_returns_the_pending_gate(api, key, monkeypatch):
+    graph = _FakeGraph({"status": "needs_review", "__interrupt__": [_GATE]})
+    monkeypatch.setattr(app.state, "graph", graph)
+
+    body = api.post(GRAPH, json={**_BODY, "estimation_id": "est-9"}, headers=_h(key)).json()
+
+    assert body["state"] == "paused"
+    assert body["pending_gate"]["gate"] == "validation_review"
+    assert body["pending_gate"]["payload"]["estimate"] == {"total_engineer_days": 999}
+    assert "estimation_id" not in body["pending_gate"]["payload"]
+
+
+def test_transient_failure_is_503_with_retry_after(api, key, monkeypatch):
+    monkeypatch.setattr(
+        app.state, "graph", _FakeGraph(error=ConnectionError("provider down"))
+    )
+
+    r = api.post(GRAPH, json=_BODY, headers=_h(key))
+
+    assert r.status_code == 503
+    assert r.headers["Retry-After"] == "30"
+    assert "provider down" not in r.text
+
+
+def test_resume_feeds_the_decision_to_the_paused_run(api, key, monkeypatch):
+    graph = _FakeGraph(
+        {"status": "validated", "estimate": {"total_engineer_days": 60}},
+        snapshot=_snapshot(next=("human_review",)),
+    )
+    monkeypatch.setattr(app.state, "graph", graph)
+
+    r = api.post(
+        f"{GRAPH}/est-9/resume",
+        json={"validated": True, "estimate_overrides": {"total_engineer_days": 60}},
+        headers=_h(key),
+    )
+
+    assert r.status_code == 200
+    assert r.json()["state"] == "completed" and r.json()["status"] == "validated"
+    command, config = graph.calls[0]
+    assert command.resume == {
+        "validated": True,
+        "estimate_overrides": {"total_engineer_days": 60},
+    }
+    assert config["configurable"] == {"thread_id": "est-9"}
+
+
+def test_resume_without_a_pending_gate_is_409(api, key, monkeypatch):
+    graph = _FakeGraph(snapshot=_snapshot(next=()))
+    monkeypatch.setattr(app.state, "graph", graph)
+
+    r = api.post(f"{GRAPH}/est-9/resume", json={"validated": True}, headers=_h(key))
+
+    assert r.status_code == 409
+    assert graph.calls == []
+
+
+def test_resume_requires_a_decision_and_the_key(api, key, monkeypatch):
+    monkeypatch.setattr(
+        app.state, "graph", _FakeGraph(snapshot=_snapshot(next=("human_review",)))
+    )
+
+    assert api.post(f"{GRAPH}/est-9/resume", json={"validated": True}).status_code == 401
+    assert api.post(f"{GRAPH}/est-9/resume", json={}, headers=_h(key)).status_code == 422
+
+
+def test_state_endpoint_reports_a_paused_run_and_404s_unknown_ids(api, key, monkeypatch):
+    paused = _snapshot(
+        next=("human_review",),
+        values={"status": "needs_review", "errors": ["x"]},
+        interrupts=(_GATE,),
+    )
+    monkeypatch.setattr(app.state, "graph", _FakeGraph(snapshot=paused))
+
+    body = api.get(f"{GRAPH}/est-9/state", headers=_h(key)).json()
+    assert body["state"] == "paused" and body["pending_gate"]["gate"] == "validation_review"
+
+    unknown = _snapshot(created_at=None)
+    monkeypatch.setattr(app.state, "graph", _FakeGraph(snapshot=unknown))
+    assert api.get(f"{GRAPH}/nope/state", headers=_h(key)).status_code == 404

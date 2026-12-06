@@ -19,11 +19,19 @@ from contextlib import asynccontextmanager
 
 import structlog
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import make_url
 
 from app.config import Settings, get_settings
 
 log = structlog.get_logger()
+
+# The AsyncPostgresSaver requires connections in this shape (what ``from_conn_string``
+# used to set); the pool passes them to every connection it opens.
+_CONNECTION_KWARGS = {"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row}
+_POOL_MIN_SIZE = 1
+_POOL_MAX_SIZE = 10
 
 
 def saver_conninfo(settings: Settings | None = None) -> str:
@@ -36,12 +44,26 @@ def saver_conninfo(settings: Settings | None = None) -> str:
 
 @asynccontextmanager
 async def open_checkpointer() -> AsyncIterator[AsyncPostgresSaver]:
-    """Open an ``AsyncPostgresSaver`` over the project Postgres and set it up.
+    """Open a pooled ``AsyncPostgresSaver`` over the project Postgres and set it up.
 
-    ``setup()`` is idempotent (creates the tables on first run), so calling it on
-    every startup is safe. The connection closes when the context exits.
+    A run paused at the human gate (``GRAPH_HITL_ENABLED``) can sit idle for hours or
+    days; a single long-lived connection may be dropped by the server or a NAT in the
+    meantime. The pool validates/reconnects on checkout, so a late resume always gets
+    a live connection. ``setup()`` is idempotent (creates the tables on first run), so
+    calling it on every startup is safe. The pool closes when the context exits.
     """
-    async with AsyncPostgresSaver.from_conn_string(saver_conninfo()) as checkpointer:
+    pool = AsyncConnectionPool(
+        conninfo=saver_conninfo(),
+        min_size=_POOL_MIN_SIZE,
+        max_size=_POOL_MAX_SIZE,
+        kwargs=_CONNECTION_KWARGS,
+        open=False,
+    )
+    await pool.open(wait=True)
+    try:
+        checkpointer = AsyncPostgresSaver(pool)
         await checkpointer.setup()
-        log.info("graph_checkpointer_ready")
+        log.info("graph_checkpointer_ready", pool_max=_POOL_MAX_SIZE)
         yield checkpointer
+    finally:
+        await pool.close()

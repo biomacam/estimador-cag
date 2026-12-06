@@ -226,24 +226,51 @@ hours phase needs an ingested `historical_task` corpus
 estimation flow as a LangGraph `StateGraph` (`app/graph/`):
 
 ```
-START → extract_requirements → classify_components → search_budgets
-      → generate_estimate → validate_and_consolidate → END
+START → extract_requirements → classify_components
+      ─Send, one branch per component─▶ search_component ×N ─join─▶
+      generate_estimate → validate_and_consolidate → END
+                                          └─ needs_review + GRAPH_HITL_ENABLED → human_review (interrupt) → END
 ```
 
-- **State** (`app/graph/state.py`): a `TypedDict` where `budget_matches` and `errors`
-  are accumulators (`operator.add` reducer).
+- **State** (`app/graph/state.py`): a `TypedDict` where `errors` is an accumulator
+  (`operator.add`) and `budget_matches` uses a keyed reducer (`merge_budget_matches`)
+  that replaces a component's matches instead of appending twice, so a retried
+  branch or a resume never duplicates rows.
 - **Nodes** (`app/graph/nodes.py`): three structured LLM calls through
   `LLMWrapper`, using `GRAPH_EXTRACTION_MODEL` for extraction and classification
   and `GRAPH_GENERATION_MODEL` for the estimate. Retrieval reuses
   `app/rag/agent_retrieval.py` over `historical_task` chunks. The final step is a
   deterministic validation that sets `status` to `validated` or `needs_review`
   through a conditional edge.
+- **Parallel search**: the components are searched concurrently (Send API),
+  at most `GRAPH_SEARCH_MAX_CONCURRENCY` at a time. `GRAPH_SEARCH_PARALLEL=false`
+  restores the sequential `search_budgets` node (baseline / rollback). Measure
+  both with `uv run python scripts/bench_graph_search.py`.
+- **Resilience** (`app/graph/resilience.py`, `app/services/circuit_breaker.py`):
+  transient errors (429, timeout, 5xx, connection) are retried per node with
+  exponential backoff + jitter (`GRAPH_RETRY_*`); each attempt has a timeout
+  (`GRAPH_NODE_TIMEOUT_S`, `GRAPH_SEARCH_TIMEOUT_S`); an in-process circuit breaker
+  per dependency (`llm:<provider>`, `retrieval`) fails fast once it opens
+  (`GRAPH_BREAKER_*`). When retries are exhausted or a circuit is open the node
+  falls back: extraction/classification and the estimate retry on `FALLBACK_MODEL`;
+  if that fails too the estimate is computed deterministically from the references
+  (median ÷ 8h) and forced to `needs_review`; a failed search branch becomes a soft
+  failure in `errors`. Unrecoverable transient failures answer 503 + `Retry-After`.
+- **Human review** (`GRAPH_HITL_ENABLED`, off by default): a `needs_review` run
+  pauses at `human_review` (`interrupt()`). `POST /v1/estimate/graph` then returns
+  `state="paused"` with a `pending_gate` (estimate, issues, matches). Resume it with
+  `POST /v1/estimate/graph/{estimation_id}/resume`
+  (`{"validated": true, "estimate_overrides": {...}, "comment": "..."}`; 409 if nothing
+  is pending) and read it any time with `GET /v1/estimate/graph/{estimation_id}/state`.
+  Overriding `components` re-derives `total_engineer_days`. Needs the Postgres
+  checkpointer (pooled, so a resume days later reconnects).
 - **Checkpointer** (`app/graph/checkpointer.py`): an `AsyncPostgresSaver` on the
   same database as `DATABASE_URL`. On startup it creates its `checkpoint*` tables
   next to pgvector. `estimation_id` is the `thread_id`. If Postgres is unreachable,
   only this endpoint answers 503.
 - **Observability** (`app/graph/observability.py`): Logfire records one span per
-  node plus FastAPI and httpx spans. Nothing is exported without `LOGFIRE_TOKEN`.
+  node (one `search_component` span per parallel branch) plus FastAPI and httpx
+  spans. Nothing is exported without `LOGFIRE_TOKEN`.
 
 Async psycopg does not support Windows' default `ProactorEventLoop`. Outside
 Docker on Windows the checkpointer fails at startup and the endpoint answers 503.
@@ -253,6 +280,8 @@ a compatible event loop:
 ```powershell
 uv run python scripts/run_graph_s13.py --memory --stub   # no database; needs OPENAI_API_KEY
 uv run python scripts/run_graph_s13.py                   # Postgres checkpointer + real retrieval
+uv run python scripts/run_graph_s13.py --memory --stub --sequential   # baseline search
+uv run python scripts/run_graph_s13.py --memory --stub --hitl         # human gate, auto-approved
 ```
 
 ## Sesión 08 — Indexación vectorial y operación

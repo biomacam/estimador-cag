@@ -3,8 +3,9 @@
 
 Drives the compiled LangGraph ``StateGraph`` (``app/graph``)::
 
-    extract_requirements → classify_components → search_budgets
-      → generate_estimate → validate_and_consolidate
+    extract_requirements → classify_components
+      → search_component ×N (parallel fan-out; --sequential = search_budgets)
+      → generate_estimate → validate_and_consolidate → [human_review with --hitl]
 
 and prints the terminal state (requirements → components → budget matches →
 estimate → status).
@@ -41,7 +42,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from app.config import get_settings
-from app.graph.build import build_graph, run_graph
+from app.graph.build import build_graph, resume_graph, run_graph
 from app.graph.observability import configure_logfire
 
 DEFAULT_TRANSCRIPT = (
@@ -113,12 +114,24 @@ def _render(state: dict) -> str:
 
 
 async def _run(graph, transcript: str, estimation_id: str) -> tuple[dict, str]:
-    """Run the graph inside a root span; returns the state and the trace id."""
+    """Run the graph inside a root span; returns the state and the trace id.
+
+    A run paused at the human gate (``--hitl``) is auto-approved so the script
+    always reaches the end.
+    """
     with logfire.span("run_graph_s13 {estimation_id}", estimation_id=estimation_id):
         trace_id = format(trace.get_current_span().get_span_context().trace_id, "032x")
         state = await run_graph(
             graph, transcript=transcript, estimation_id=estimation_id
         )
+        if state.get("__interrupt__"):
+            gate = state["__interrupt__"][0].value
+            print(f"paused at human gate {gate['gate']!r}; auto-approving…")
+            state = await resume_graph(
+                graph,
+                estimation_id=estimation_id,
+                decision={"validated": True, "comment": "auto-approved by run_graph_s13"},
+            )
     return state, trace_id
 
 
@@ -134,23 +147,28 @@ async def _main_async(args: argparse.Namespace) -> int:
     if args.stub:
         _install_stub_backend()
 
+    graph_opts = {
+        "search_parallel": False if args.sequential else None,
+        "hitl": True if args.hitl else None,
+    }
     print(f"transcript    : {transcript_path}")
     print(f"checkpointer  : {'MemorySaver' if args.memory else 'AsyncPostgresSaver'}")
     print(f"retrieval     : {'stub (offline)' if args.stub else 'real retrieve()'}")
+    print(f"search        : {'sequential' if args.sequential else 'per GRAPH_SEARCH_PARALLEL'}")
     print(f"estimation_id : {estimation_id}\n")
 
     if args.memory:
         from langgraph.checkpoint.memory import MemorySaver
 
         state, trace_id = await _run(
-            build_graph(MemorySaver()), transcript, estimation_id
+            build_graph(MemorySaver(), **graph_opts), transcript, estimation_id
         )
     else:
         from app.graph.checkpointer import open_checkpointer
 
         async with open_checkpointer() as checkpointer:
             state, trace_id = await _run(
-                build_graph(checkpointer), transcript, estimation_id
+                build_graph(checkpointer, **graph_opts), transcript, estimation_id
             )
     logfire.force_flush()
 
@@ -187,6 +205,16 @@ def main() -> int:
         help="Use the offline retrieval stub (no database).",
     )
     parser.add_argument("--out", help="Write the rendered run to this file.")
+    parser.add_argument(
+        "--sequential",
+        action="store_true",
+        help="Search the components one after another (GRAPH_SEARCH_PARALLEL=false).",
+    )
+    parser.add_argument(
+        "--hitl",
+        action="store_true",
+        help="Enable the human gate for needs_review runs (auto-approved here).",
+    )
     args = parser.parse_args()
     # Async psycopg (the Postgres checkpointer) cannot run on Windows' default Proactor loop.
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None

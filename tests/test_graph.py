@@ -209,14 +209,14 @@ def test_retrieval_failure_is_soft_and_accumulates_errors(monkeypatch):
     assert state["status"] == "needs_review"
 
 
-def test_run_graph_emits_one_trace_with_a_span_per_node(monkeypatch, capfire):
+def _trace_node_names(monkeypatch, capfire, *, parallel: bool) -> list[str]:
     wrapper = _FakeWrapper(
         requirements=["business backend API"],
         components=[ComponentModel(name="Business backend", category="backend")],
         estimate=_estimate(("Business backend", 12), total=12),
     )
     _wire(monkeypatch, wrapper, _backend_factory({"Business backend": [80, 120]}))
-    graph = build_graph(MemorySaver())
+    graph = build_graph(MemorySaver(), search_parallel=parallel)
 
     state = asyncio.run(run_graph(graph, transcript=TRANSCRIPT, estimation_id="est-7"))
 
@@ -226,13 +226,6 @@ def test_run_graph_emits_one_trace_with_a_span_per_node(monkeypatch, capfire):
         (s for s in spans if s["name"].startswith("node: ")),
         key=lambda s: s["start_time"],
     )
-    assert [s["name"] for s in node_spans] == [
-        "node: extract_requirements",
-        "node: classify_components",
-        "node: search_budgets",
-        "node: generate_estimate",
-        "node: validate_and_consolidate",
-    ]
     assert {s["context"]["trace_id"] for s in spans} == {root["context"]["trace_id"]}
     assert all(s["parent"]["span_id"] == root["context"]["span_id"] for s in node_spans)
     assert root["attributes"]["estimation_id"] == "est-7"
@@ -242,6 +235,27 @@ def test_run_graph_emits_one_trace_with_a_span_per_node(monkeypatch, capfire):
         graph.get_state({"configurable": {"thread_id": "est-7"}}).values["status"]
         == "validated"
     )
+    return [s["name"] for s in node_spans]
+
+
+def test_run_graph_emits_one_trace_with_a_span_per_node(monkeypatch, capfire):
+    assert _trace_node_names(monkeypatch, capfire, parallel=True) == [
+        "node: extract_requirements",
+        "node: classify_components",
+        "node: search_component",
+        "node: generate_estimate",
+        "node: validate_and_consolidate",
+    ]
+
+
+def test_sequential_variant_keeps_the_single_search_budgets_span(monkeypatch, capfire):
+    assert _trace_node_names(monkeypatch, capfire, parallel=False) == [
+        "node: extract_requirements",
+        "node: classify_components",
+        "node: search_budgets",
+        "node: generate_estimate",
+        "node: validate_and_consolidate",
+    ]
 
 
 def test_route_on_status_maps_status_to_branch():

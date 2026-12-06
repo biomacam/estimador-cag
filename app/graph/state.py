@@ -2,14 +2,16 @@
 
 A LangGraph ``StateGraph`` threads ONE state object through every node; each node
 returns a *partial* update that LangGraph merges in. Most fields are
-last-writer-wins. A field annotated with a **reducer** delegates the merge to it —
-here ``operator.add``, so a node returns only the *new* items and LangGraph appends
-them to what earlier nodes accumulated:
+last-writer-wins. A field annotated with a **reducer** delegates the merge to it, so
+a node returns only the *new* items and LangGraph combines them with what earlier
+nodes (or parallel branches) accumulated:
 
-* ``budget_matches`` — ``search_budgets`` returns each component's matches; the
-  reducer grows the list (and would merge concurrent branches if the search is
-  later parallelised).
-* ``errors`` — any node can append a soft failure without clobbering earlier ones.
+* ``budget_matches`` — each search branch returns its component's matches; the keyed
+  ``merge_budget_matches`` reducer combines the parallel branches and replaces (not
+  duplicates) a component's matches when a branch is retried or re-entered.
+* ``errors`` — ``operator.add``: any node can append a soft failure without
+  clobbering earlier ones.
+* ``review_decision`` — the human reviewer's resume payload, kept for audit.
 """
 
 from __future__ import annotations
@@ -42,6 +44,21 @@ class BudgetMatch(TypedDict):
     distance: float
 
 
+def merge_budget_matches(
+    existing: list[BudgetMatch] | None, new: list[BudgetMatch] | None
+) -> list[BudgetMatch]:
+    """Reducer for ``budget_matches``: REPLACES a component's matches, never appends twice.
+
+    Each search branch owns one component. If a branch is retried (or a resume
+    re-enters the fan-out) its fresh matches replace the earlier ones instead of
+    duplicating them, which ``operator.add`` would. Concurrent branches of different
+    components simply concatenate, in arrival order.
+    """
+    replaced = {m["component"] for m in new or []}
+    kept = [m for m in existing or [] if m["component"] not in replaced]
+    return kept + list(new or [])
+
+
 class EstimationState(TypedDict, total=False):
     """The state threaded through the graph.
 
@@ -53,7 +70,9 @@ class EstimationState(TypedDict, total=False):
     estimation_id: str
     requirements: list[str]
     components: list[Component]
-    budget_matches: Annotated[list[BudgetMatch], operator.add]
+    budget_matches: Annotated[list[BudgetMatch], merge_budget_matches]
     estimate: dict | None
     status: str | None  # "validated" | "needs_review"
     errors: Annotated[list[str], operator.add]
+    # Human-in-the-loop resume payload (audit); set only when `human_review` ran.
+    review_decision: dict | None
