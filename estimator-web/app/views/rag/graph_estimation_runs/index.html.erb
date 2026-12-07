@@ -1,0 +1,45 @@
+<% content_for :title, "Grafo · ejecuciones" %>
+
+<div class="max-w-5xl mx-auto px-4 py-10">
+  <div class="flex items-center justify-between mb-2">
+    <h1 class="text-3xl font-bold tracking-tighter text-white">Ejecuciones del grafo</h1>
+    <%= link_to "Nueva ejecución", new_rag_graph_estimation_run_path,
+          class: "inline-flex items-center px-4 py-2 bg-brand text-ink-dark font-bold tracking-tight rounded-md hover:bg-brand-strong transition-colors text-sm" %>
+  </div>
+  <p class="text-white/50 text-sm mb-8">
+    Cada ejecución es un <span class="font-mono">thread_id</span> en el checkpointer de Postgres:
+    las que se pausaron en el gate humano se pueden retomar en cualquier momento.
+    <%= link_to "Ver el flujo", agents_graph_flow_path, class: "text-brand font-bold hover:text-brand-soft" %>
+  </p>
+
+  <% if @runs.empty? %>
+    <p class="text-white/50">Aún no hay ejecuciones. Empieza una nueva.</p>
+  <% else %>
+    <div class="rounded-md border border-white/10 overflow-hidden">
+      <table class="w-full text-sm">
+        <thead class="bg-ink/40 text-white/70">
+          <tr>
+            <th class="text-left p-3 font-bold tracking-tight">#</th>
+            <th class="text-left p-3 font-bold tracking-tight">Estado</th>
+            <th class="text-left p-3 font-bold tracking-tight">Total</th>
+            <th class="text-right p-3 font-bold tracking-tight">Creada</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-white/10">
+          <% @runs.each do |run| %>
+            <tr class="hover:bg-white/5">
+              <td class="p-3 font-mono">
+                <%= link_to "##{run.id}", rag_graph_estimation_run_path(run), class: "text-brand hover:text-brand-soft font-bold" %>
+              </td>
+              <td class="p-3"><%= render "status_badge", run: run %></td>
+              <td class="p-3 text-white/70">
+                <%= run.estimate["total_engineer_days"] ? "#{run.estimate['total_engineer_days']}d" : "—" %>
+              </td>
+              <td class="p-3 text-right text-white/50"><%= run.created_at&.strftime("%d/%m %H:%M") %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  <% end %>
+</div>

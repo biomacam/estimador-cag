@@ -1,0 +1,25 @@
+<% content_for :title, "Supervisor · nueva estimación" %>
+<div class="max-w-3xl mx-auto px-4 py-10">
+  <h1 class="text-3xl font-bold mb-3">Estimación con supervisor</h1>
+  <p class="text-white/60 mb-6">El supervisor decide qué agente interviene y pausa el flujo cuando necesita revisión humana.</p>
+  <% if @run.errors.any? %>
+    <div class="p-4 mb-4 rounded-md border border-warning text-warning">
+      <%= @run.errors.full_messages.join(", ") %>
+    </div>
+  <% end %>
+  <%= form_with model: @run, url: rag_supervisor_estimation_runs_path, scope: :supervisor_estimation_run, class: "space-y-4",
+        data: { controller: "transcription-upload form-loading", action: "submit->form-loading#start" } do |f| %>
+    <div class="flex justify-between">
+      <%= f.label :transcript, "Transcripción (100 a 50.000 caracteres)", class: "block font-bold" %>
+      <label class="text-brand cursor-pointer">Subir .txt
+        <input type="file" accept=".txt,text/plain" class="hidden"
+          data-action="change->transcription-upload#load" data-transcription-upload-target="fileInput">
+      </label>
+    </div>
+    <%= f.text_area :transcript, rows: 14, minlength: 100, maxlength: 50000, required: true,
+          class: "w-full border border-white/20 rounded-md p-3 text-white bg-ink/40",
+          data: { transcription_upload_target: "textarea" } %>
+    <%= f.submit "Arrancar el supervisor", data: { form_loading_target: "submit" },
+          class: "px-5 py-3 bg-brand text-ink-dark font-bold rounded-md" %>
+  <% end %>
+</div>

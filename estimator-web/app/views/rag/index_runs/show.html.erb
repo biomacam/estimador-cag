@@ -1,0 +1,75 @@
+<% content_for :title, "Ampliación ##{@run.id}" %>
+
+<div class="max-w-4xl mx-auto px-4 py-10"
+     <% if @run.catalog? %>
+       data-controller="index-run-poller"
+       data-index-run-poller-url-value="<%= progress_rag_index_run_path(@run) %>"
+       data-index-run-poller-finished-value="<%= @run.finished? %>"
+     <% end %>>
+
+  <div class="flex items-center justify-between mb-6">
+    <h1 class="text-2xl font-bold tracking-tighter text-white">Ampliación del corpus #<%= @run.id %></h1>
+    <%= link_to "← Volver", rag_index_runs_path, class: "text-white/60 font-bold hover:text-white text-sm" %>
+  </div>
+
+  <div class="rounded-md border border-white/10 bg-ink/30 p-4 mb-6">
+    <div class="flex flex-wrap items-center gap-6 text-sm">
+      <div>
+        <span class="text-white/50 text-xs uppercase tracking-tight font-bold">Estado</span>
+        <span class="ml-2 font-bold text-white" data-index-run-poller-target="status"><%= @run.status %></span>
+      </div>
+      <div>
+        <span class="text-white/50 text-xs uppercase tracking-tight font-bold">Documentos</span>
+        <span class="ml-2 font-bold text-white tabular-nums" data-index-run-poller-target="processed"><%= @run.documents_count %></span>
+      </div>
+      <div>
+        <span class="text-white/50 text-xs uppercase tracking-tight font-bold">Origen</span>
+        <span class="ml-2 font-mono text-white/80">
+          <%= @run.catalog? ? "catálogo · #{@run.source_name}" : "JSON · #{@run.payload['chunk_type']}" %>
+        </span>
+      </div>
+    </div>
+    <% if @run.catalog? && !@run.finished? %>
+      <p class="text-white/40 text-xs mt-3">Ingestando en segundo plano… esta página se actualiza sola.</p>
+    <% end %>
+    <% if @run.error_message.present? %>
+      <p class="text-danger text-sm mt-3"><%= @run.error_message %></p>
+    <% end %>
+  </div>
+
+  <% if @run.results.any? %>
+    <% if @run.chunks_added.positive? %>
+      <div class="p-3 rounded-md bg-success/15 border border-success/40 text-success-light text-sm mb-5">
+        ✓ Corpus ampliado · <span class="font-bold"><%= @run.chunks_added %></span> chunks nuevos indexados.
+      </div>
+    <% end %>
+    <div class="rounded-md border border-white/10 overflow-hidden">
+      <table class="w-full text-sm">
+        <thead class="bg-ink/40 text-white/70">
+          <tr>
+            <th class="text-left p-3 font-bold tracking-tight">Presupuesto</th>
+            <th class="text-left p-3 font-bold tracking-tight">Resultado</th>
+            <th class="text-right p-3 font-bold tracking-tight">Chunks</th>
+            <th class="text-right p-3 font-bold tracking-tight">ms</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-white/10">
+          <% @run.results.each do |result| %>
+            <tr>
+              <td class="p-3 font-mono text-white/80"><%= result["budget_id"].presence || "—" %></td>
+              <td class="p-3 text-xs">
+                <% if result["error"] %>
+                  <span class="text-danger"><%= result["error"] %></span>
+                <% else %>
+                  <span class="text-success-light">indexado · document_id <%= result["document_id"] %></span>
+                <% end %>
+              </td>
+              <td class="p-3 text-right text-white/80 tabular-nums"><%= result["chunks_created"] || "—" %></td>
+              <td class="p-3 text-right text-white/50 tabular-nums"><%= result["ingestion_time_ms"] || "—" %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  <% end %>
+</div>

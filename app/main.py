@@ -1,8 +1,8 @@
-import structlog
 from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
 from uuid import uuid4
 
-from pathlib import Path
+import structlog
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -12,7 +12,14 @@ from app.config import Settings, get_settings
 from app.embedding_pipeline.router import router as embeddings_router
 from app.graph.observability import configure_logfire
 from app.rag.rate_limiting import limiter, rate_limit_exceeded_handler
-from app.routers import estimate_graph, estimations, ingestion, search, sessions
+from app.routers import (
+    estimate_graph,
+    estimate_supervisor,
+    estimations,
+    ingestion,
+    search,
+    sessions,
+)
 from app.routers.rag_config import router as rag_config_router
 from app.routers.rag_estimate import router as rag_estimate_router
 from app.routers.rag_estimate_agent import router as rag_estimate_agent_router
@@ -67,21 +74,44 @@ async def lifespan(app: FastAPI):
     except Exception as exc:  # noqa: BLE001
         log.error("catalog_load_failed", error_type=type(exc).__name__, error=str(exc)[:400])
 
-    # Estimation graph with a Postgres checkpointer over the project database (its
-    # tables coexist with pgvector), held open for the app's lifetime. A failure
-    # (e.g. Postgres unreachable) leaves app.state.graph = None so only the graph
-    # endpoint answers 503; the other routers keep working.
+    # Both graph variants share one Postgres checkpointer. Their thread IDs are
+    # namespaced independently by their routers, so their states cannot collide.
     app.state.graph = None
+    app.state.supervisor_graph = None
     async with AsyncExitStack() as graph_stack:
         try:
-            from app.graph.build import build_graph
             from app.graph.checkpointer import open_checkpointer
 
             checkpointer = await graph_stack.enter_async_context(open_checkpointer())
-            app.state.graph = build_graph(checkpointer)
-            log.info("graph_ready")
         except Exception as exc:  # noqa: BLE001 — the graph is optional infrastructure.
-            log.error("graph_init_failed", error_type=type(exc).__name__, error=str(exc)[:400])
+            log.error(
+                "graph_checkpointer_init_failed",
+                error_type=type(exc).__name__,
+                error=str(exc)[:400],
+            )
+        else:
+            try:
+                from app.graph.build import build_graph
+
+                app.state.graph = build_graph(checkpointer)
+                log.info("graph_ready")
+            except Exception as exc:  # noqa: BLE001 — each graph is optional.
+                log.error(
+                    "graph_init_failed",
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:400],
+                )
+            try:
+                from app.graph.supervisor.build import build_supervisor_graph
+
+                app.state.supervisor_graph = build_supervisor_graph(checkpointer)
+                log.info("supervisor_graph_ready")
+            except Exception as exc:  # noqa: BLE001 — each graph is optional.
+                log.error(
+                    "supervisor_graph_init_failed",
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:400],
+                )
 
         log.info("application_started", environment=settings.APP_ENV)
         yield
@@ -108,6 +138,7 @@ app.include_router(rag_estimate_router)
 app.include_router(rag_estimate_stages_router)
 app.include_router(rag_estimate_agent_router)
 app.include_router(estimate_graph.router)
+app.include_router(estimate_supervisor.router)
 app.include_router(rag_config_router)
 
 # One span per graph node inside the request trace, plus FastAPI/httpx spans.

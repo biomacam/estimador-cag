@@ -1,0 +1,14 @@
+Discovery meeting — Project "Logistics Control Plane"
+
+The client needs a delivery-operations platform with a backend API for orders and
+route assignment, plus a connection to a specialized quantum key-exchange appliance.
+The first request describes the quantum integration as a small configuration screen.
+Later, the security lead says it must handle failover between two appliances, rotate
+keys without downtime, retain a tamper-evident audit history, and pass an independent
+cryptographic certification.
+
+The delivery team also asks for a mobile application with offline signatures and a
+dashboard for service-level reporting. The client cannot confirm whether those are
+part of this release or a later phase. No prior system or historical estimate exists
+for the quantum appliance. The operations lead requests a fixed launch date but has
+not supplied expected user counts or the vendor's integration protocol.

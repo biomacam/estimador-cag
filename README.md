@@ -284,6 +284,34 @@ uv run python scripts/run_graph_s13.py --memory --stub --sequential   # baseline
 uv run python scripts/run_graph_s13.py --memory --stub --hitl         # human gate, auto-approved
 ```
 
+### Supervisor manual (Sesión 14)
+
+`POST /v1/estimate/supervisor` ejecuta la misma secuencia de estimación como una
+topología supervisor/workers. A diferencia del grafo lineal, un router estructurado
+lee el estado y elige dinámicamente el siguiente agente mediante
+`StateGraph` + `Command(goto=..., update=...)`; no usa `create_supervisor`.
+La respuesta expone `routing_history`, y cada decisión también queda en el evento
+estructurado `supervisor_route`.
+
+Los cuatro workers reutilizan los nodos existentes: extracción/clasificación,
+búsqueda de presupuestos, consolidación del estimado y validación. El guard del
+router bloquea agentes prematuros o repetidos y usa una secuencia determinista si
+el LLM falla o su decisión no es legal. Sus endpoints de estado y reanudación son
+`GET /v1/estimate/supervisor/{id}/state` y
+`POST /v1/estimate/supervisor/{id}/resume`. El gate S14 pausa cuando detecta baja
+confianza, componentes fuera del rango plausible o poco grounding; no depende de
+`GRAPH_HITL_ENABLED`, que sigue perteneciendo al grafo S13.
+
+Configura `SUPERVISOR_ROUTER_MODEL` (por defecto `gpt-4o-mini`) y
+`SUPERVISOR_MAX_STEPS` (por defecto `8`). Los umbrales se controlan mediante
+`SUPERVISOR_CONFIDENCE_THRESHOLD` y `SUPERVISOR_MIN_GROUNDED_RATIO`; las allowlists
+por worker se auditan antes del despacho y `SUPERVISOR_PRIVILEGE_STRICT=true` hace
+que una violación detenga la ejecución. El grafo comparte el checkpointer Postgres,
+con ids `s14:<estimation_id>` para mantener separados sus estados del endpoint
+`/graph`. La guía, el runner reproducible y las pruebas están en
+[exercises/session-14/README.md](./exercises/session-14/README.md) y
+`tests/test_supervisor_graph.py` / `tests/test_estimate_supervisor.py`.
+
 ## Sesión 08 — Indexación vectorial y operación
 
 La migración deja `chunks` **sin índice vectorial** a propósito: el sequential scan es el baseline contra el que se mide el impacto del índice. Los índices HNSW (`vector` y `halfvec`) se crean en vivo con los snippets de `scripts/sql_s08/`; IVFFlat queda fuera de alcance.

@@ -23,7 +23,46 @@ Rails.application.routes.draw do
   # Session 7 RAG context: chunking strategy comparison lab.
   namespace :rag do
     resources :chunking_comparisons, only: [ :index, :new, :create, :show ]
+
+    # Corpus / Índice: catalog ingestion jobs (polled) or a budget JSON indexed synchronously.
+    resources :index_runs, only: [ :index, :new, :create, :show ] do
+      member { get :progress }
+    end
+
+    # RAG wizard (S09-S12): reformulation → agent structure → review → agent hours → verification.
+    resources :estimation_runs, only: [ :index, :new, :create, :show ] do
+      member do
+        post  :reformulate
+        post  :generate
+        post  :estimate_hours
+        patch :verify
+      end
+    end
+
+    # S13 graph: one human gate (validation review), resumed from the checkpoint.
+    resources :graph_estimation_runs, only: [ :index, :new, :create, :show ] do
+      member do
+        post :resume
+        post :refresh
+      end
+    end
+
+    resources :supervisor_estimation_runs, only: [ :index, :new, :create, :show ] do
+      member do
+        post :resume
+        post :refresh
+      end
+    end
   end
+
+  # Agents console: personalizable profiles for the hand-written agent + the graph topology.
+  namespace :agents do
+    resources :profiles
+    get "graph_flow", to: "graph_flow#show"
+  end
+
+  # Runtime retrieval configuration of the AI service (search mode, reranking).
+  resource :ai_settings, only: [ :show, :update ]
 
   # Landing dashboard: one card per context of the Master's journey.
   root "home#index"

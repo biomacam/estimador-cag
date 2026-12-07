@@ -1,0 +1,10 @@
+Discovery meeting — Project "Supplier Portal"
+
+The client wants a web portal for existing suppliers. The scope includes account
+registration, a searchable product catalogue, purchase-order status, and email
+notifications. The portal uses the company's existing REST API and identity
+provider; no new payment or ERP integration is required.
+
+The initial release is for about two hundred supplier accounts. The client's
+in-house team will provide the branding and API documentation. The target is a
+responsive browser application, with a basic operational dashboard for support.

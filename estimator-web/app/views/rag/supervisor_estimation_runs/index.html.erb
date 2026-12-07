@@ -1,0 +1,33 @@
+<% content_for :title, "Supervisor · bandeja de revisión" %>
+<div class="max-w-5xl mx-auto px-4 py-10">
+  <div class="flex items-center justify-between mb-6">
+    <h1 class="text-3xl font-bold text-white">Bandeja de revisión</h1>
+    <%= link_to "Nueva estimación", new_rag_supervisor_estimation_run_path, class: "px-4 py-2 bg-brand text-ink-dark font-bold rounded-md" %>
+  </div>
+  <h2 class="text-lg font-bold mb-3">Esperando revisión (<%= @awaiting.size %>)</h2>
+  <% if @awaiting.empty? %>
+    <p class="text-white/60 mb-8">No hay estimaciones pendientes.</p>
+  <% else %>
+    <ul class="mb-8 space-y-2">
+      <% @awaiting.each do |run| %>
+        <li class="rounded-md border border-warning/40 p-3">
+          <%= link_to "Ejecución ##{run.id}", rag_supervisor_estimation_run_path(run), class: "text-brand font-bold" %>
+          <span class="text-white/70"> · <%= Array(run.review["reasons"]).join(", ") %></span>
+        </li>
+      <% end %>
+    </ul>
+  <% end %>
+  <h2 class="text-lg font-bold mb-3">Últimas ejecuciones</h2>
+  <% if @recent.empty? %>
+    <p class="text-white/60">Aún no hay ejecuciones.</p>
+  <% else %>
+    <ul class="space-y-2">
+      <% @recent.each do |run| %>
+        <li class="rounded-md border border-white/10 p-3">
+          <%= link_to "Ejecución ##{run.id}", rag_supervisor_estimation_run_path(run), class: "text-brand font-bold" %>
+          <span class="text-white/70"> · <%= run.status.presence || run.run_state %> · <%= l(run.created_at, format: :short) %></span>
+        </li>
+      <% end %>
+    </ul>
+  <% end %>
+</div>
