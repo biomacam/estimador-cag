@@ -1,0 +1,8 @@
+<%
+  classes = {
+    "completed" => "bg-success/15 border-success/40 text-success-light",
+    "failed" => "bg-danger/15 border-danger/40 text-danger",
+    "partial" => "bg-warning/15 border-warning/40 text-warning"
+  }.fetch(run.status, "bg-white/10 border-white/20 text-white/70")
+%>
+<span class="px-2.5 py-0.5 rounded-md text-xs font-bold border <%= classes %>"><%= run.status %></span>

@@ -55,6 +55,85 @@
         <%= link_to "Histórico", rag_chunking_comparisons_path,
               class: "text-sm font-bold tracking-tight text-white/70 hover:text-white" %>
       </div>
+
+    </div>
+
+    <%# --- Contexto: RAG estimation wizard (Sesiones 09-12) --- %>
+    <div class="p-6 rounded-md bg-ink/30 border border-white/10 flex flex-col">
+      <div class="text-xs uppercase tracking-tight text-white/50 font-bold">Módulo 4 · Sesiones 09-12</div>
+      <h2 class="text-xl font-bold tracking-tight text-white mt-2">RAG Wizard</h2>
+      <p class="text-sm text-white/70 mt-2 flex-1">
+        El pipeline paso a paso: reformulación de la query, estructura propuesta por el agente,
+        revisión humana, horas por tarea con recuperación del agente y verificación final de costes.
+      </p>
+      <div class="mt-4 flex items-center gap-3">
+        <%= link_to "Abrir el wizard", new_rag_estimation_run_path,
+              class: "inline-flex items-center px-4 py-2 bg-brand text-ink-dark font-bold tracking-tight rounded-md hover:bg-brand-strong transition-colors text-sm" %>
+        <%= link_to "Histórico", rag_estimation_runs_path,
+              class: "text-sm font-bold tracking-tight text-white/70 hover:text-white" %>
+      </div>
+    </div>
+
+    <%# --- Contexto: Corpus / Índice (Sesiones 06-11) --- %>
+    <div class="p-6 rounded-md bg-ink/30 border border-white/10 flex flex-col">
+      <div class="text-xs uppercase tracking-tight text-white/50 font-bold">Módulo 4 · Sesión 11</div>
+      <h2 class="text-xl font-bold tracking-tight text-white mt-2">Corpus / Índice</h2>
+      <p class="text-sm text-white/70 mt-2 flex-1">
+        Amplía la BBDD vectorial: lanza la ingesta asíncrona de una fuente del catálogo y sigue su
+        progreso, o indexa directamente un presupuesto histórico en JSON.
+      </p>
+      <div class="mt-4 flex items-center gap-3">
+        <%= link_to "Añadir información", new_rag_index_run_path,
+              class: "inline-flex items-center px-4 py-2 bg-brand text-ink-dark font-bold tracking-tight rounded-md hover:bg-brand-strong transition-colors text-sm" %>
+        <%= link_to "Corpus / Índice", rag_index_runs_path,
+              class: "text-sm font-bold tracking-tight text-white/70 hover:text-white" %>
+      </div>
+    </div>
+
+    <%# --- Contexto: grafo LangGraph (Sesión 13) --- %>
+    <div class="p-6 rounded-md bg-ink/30 border border-white/10 flex flex-col">
+      <div class="text-xs uppercase tracking-tight text-white/50 font-bold">Módulo 4 · Sesión 13</div>
+      <h2 class="text-xl font-bold tracking-tight text-white mt-2">Grafo</h2>
+      <p class="text-sm text-white/70 mt-2 flex-1">
+        La estimación como grafo LangGraph con checkpoint en Postgres: si el resultado necesita
+        revisión, el grafo se pausa y se reanuda con la decisión humana.
+      </p>
+      <div class="mt-4 flex items-center gap-3">
+        <%= link_to "Nueva ejecución", new_rag_graph_estimation_run_path,
+              class: "inline-flex items-center px-4 py-2 bg-brand text-ink-dark font-bold tracking-tight rounded-md hover:bg-brand-strong transition-colors text-sm" %>
+        <%= link_to "Histórico", rag_graph_estimation_runs_path,
+              class: "text-sm font-bold tracking-tight text-white/70 hover:text-white" %>
+      </div>
+    </div>
+
+    <%# --- Contexto: agentes y ajustes (Sesiones 12-13) --- %>
+    <div class="p-6 rounded-md bg-ink/30 border border-white/10 flex flex-col">
+      <div class="text-xs uppercase tracking-tight text-white/50 font-bold">Módulo 4 · Sesiones 12-13</div>
+      <h2 class="text-xl font-bold tracking-tight text-white mt-2">Agentes y ajustes</h2>
+      <p class="text-sm text-white/70 mt-2 flex-1">
+        Perfiles personalizables del agente (persona, modelo, esfuerzo), mapa del grafo y
+        configuración en caliente del retrieval (búsqueda híbrida y reranking).
+      </p>
+      <div class="mt-4 flex items-center gap-3">
+        <%= link_to "Perfiles", agents_profiles_path,
+              class: "inline-flex items-center px-4 py-2 bg-brand text-ink-dark font-bold tracking-tight rounded-md hover:bg-brand-strong transition-colors text-sm" %>
+        <%= link_to "Ajustes", ai_settings_path,
+              class: "text-sm font-bold tracking-tight text-white/70 hover:text-white" %>
+      </div>
+    </div>
+
+    <div class="p-6 rounded-md bg-ink/30 border border-white/10 flex flex-col">
+      <div class="text-xs uppercase tracking-tight text-white/50 font-bold">Módulo 4 · Sesión 14</div>
+      <h2 class="text-xl font-bold tracking-tight text-white mt-2">Supervisor</h2>
+      <p class="text-sm text-white/70 mt-2 flex-1">
+        Estimación multiagente con enrutado visible, auditoría y revisión humana.
+      </p>
+      <div class="mt-4 flex items-center gap-3">
+        <%= link_to "Nueva estimación", new_rag_supervisor_estimation_run_path,
+              class: "inline-flex items-center px-4 py-2 bg-brand text-ink-dark font-bold rounded-md text-sm" %>
+        <%= link_to "Bandeja de revisión", rag_supervisor_estimation_runs_path,
+              class: "text-sm font-bold text-white/70 hover:text-white" %>
+      </div>
     </div>
   </div>
 </div>

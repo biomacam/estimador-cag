@@ -21,9 +21,12 @@ module EstimatorAi
 
   class BaseClient
     def initialize(base_url: Rails.application.config.estimator_ai.base_url,
-                   timeout:  Rails.application.config.estimator_ai.timeout)
+                   timeout:  Rails.application.config.estimator_ai.timeout,
+                   default_headers: {})
       @base_url = base_url
       @timeout  = timeout
+      # Empty by default, so clients without authentication keep the same requests.
+      @default_headers = default_headers
     end
 
     private
@@ -32,6 +35,7 @@ module EstimatorAi
       @json_conn ||= Faraday.new(url: @base_url) do |f|
         f.request  :json
         f.response :json
+        f.headers.update(@default_headers)
         f.options.timeout = @timeout
         f.adapter Faraday.default_adapter
       end
@@ -49,7 +53,7 @@ module EstimatorAi
 
     def handle_response(response)
       case response.status
-      when 200
+      when 200, 202
         response.body
       when 400
         detail = extract_detail(response.body)

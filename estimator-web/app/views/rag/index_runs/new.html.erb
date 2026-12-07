@@ -1,0 +1,59 @@
+<% content_for :title, "Corpus · añadir información" %>
+
+<div class="max-w-3xl mx-auto px-4 py-10">
+  <div class="mb-6">
+    <div class="text-xs uppercase tracking-tight text-white/50 font-bold">Módulo 4 · Sesión 11</div>
+    <h1 class="text-3xl font-bold tracking-tighter text-white mt-1">Añadir información al corpus</h1>
+  </div>
+
+  <% if flash.now[:alert] %>
+    <div class="p-4 mb-6 rounded-md bg-brand/15 border border-brand text-brand-soft"><%= flash.now[:alert] %></div>
+  <% end %>
+
+  <section class="rounded-md border border-white/10 p-5 mb-8">
+    <h2 class="text-lg font-bold tracking-tight text-white">Ingesta desde el catálogo</h2>
+    <p class="text-white/50 text-sm mt-1 mb-4">
+      Lanza un trabajo asíncrono sobre una fuente del catálogo de datos del servicio IA. Solo se
+      aceptan las fuentes con decisión <span class="font-mono">include</span>.
+    </p>
+    <%= form_with url: rag_index_runs_path, method: :post, local: true, class: "flex items-end gap-3" do %>
+      <%= hidden_field_tag :kind, "catalog" %>
+      <div class="flex-1">
+        <%= label_tag :source_name, "Fuente", class: "block text-xs font-bold text-white/70 uppercase mb-1" %>
+        <%= text_field_tag :source_name, @source_name, required: true, list: "catalog-sources",
+              class: "w-full bg-ink/60 border border-white/15 rounded-md px-3 py-2 text-white text-sm font-mono" %>
+        <datalist id="catalog-sources">
+          <% Rag::IndexRun::KNOWN_SOURCES.each do |source| %><option value="<%= source %>"></option><% end %>
+        </datalist>
+      </div>
+      <%= submit_tag "Lanzar ingesta",
+            class: "px-4 py-2 bg-brand text-ink-dark font-bold tracking-tight rounded-md hover:bg-brand-strong transition-colors text-sm cursor-pointer" %>
+    <% end %>
+  </section>
+
+  <section class="rounded-md border border-white/10 p-5">
+    <h2 class="text-lg font-bold tracking-tight text-white">Indexar presupuestos JSON</h2>
+    <p class="text-white/50 text-sm mt-1 mb-4">
+      Pega un presupuesto histórico (o un array). Cada uno se trocea por componente, se embebe y se
+      persiste al momento. Un presupuesto ya indexado se rechaza (deduplicación por origen).
+    </p>
+    <%= form_with url: rag_index_runs_path, method: :post, local: true, class: "space-y-4",
+          data: { controller: "form-loading", action: "submit->form-loading#start" } do %>
+      <%= hidden_field_tag :kind, "budget_json" %>
+      <div>
+        <%= label_tag :chunk_type, "chunk_type", class: "block text-xs font-bold text-white/70 uppercase mb-1" %>
+        <%= select_tag :chunk_type, options_for_select(Rag::IndexRun::CHUNK_TYPES, @chunk_type),
+              class: "bg-ink/60 border border-white/15 rounded-md px-3 py-2 text-white text-sm font-mono" %>
+        <p class="text-white/40 text-xs mt-1">
+          <span class="font-mono">historical_task</span> alimenta la estimación de horas por tarea del Wizard.
+        </p>
+      </div>
+      <%= text_area_tag :documents_json, @documents_json, rows: 18, required: true,
+            class: "w-full border border-white/20 rounded-md p-3 text-white bg-ink/40 font-mono text-xs" %>
+      <button type="submit" data-form-loading-target="submit"
+              class="px-4 py-2 bg-brand text-ink-dark font-bold tracking-tight rounded-md hover:bg-brand-strong transition-colors text-sm cursor-pointer">
+        Indexar
+      </button>
+    <% end %>
+  </section>
+</div>

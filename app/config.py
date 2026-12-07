@@ -150,6 +150,13 @@ class Settings(BaseSettings):
     # Human-in-the-loop: when True a run that ends `needs_review` pauses at
     # `human_review` (interrupt) until POST /v1/estimate/graph/{id}/resume.
     GRAPH_HITL_ENABLED: bool = False
+    # --- Session 14 supervisor (app/graph/supervisor) ---
+    SUPERVISOR_ROUTER_MODEL: str = "gpt-4o-mini"
+    SUPERVISOR_MAX_STEPS: int = Field(default=8, ge=1, le=32)
+    SUPERVISOR_CONFIDENCE_THRESHOLD: float = Field(default=0.6, ge=0.0, le=1.0)
+    SUPERVISOR_MIN_GROUNDED_RATIO: float = Field(default=0.5, ge=0.0, le=1.0)
+    SUPERVISOR_PRIVILEGE_STRICT: bool = False
+    SUPERVISOR_AUDIT_ARGS_PREVIEW_CHARS: int = Field(default=200, ge=0, le=5000)
     # Logfire service name for the traces. LOGFIRE_TOKEN (write token) can live in
     # .env or the process environment; without it spans run but nothing is
     # exported, so observability never breaks startup.

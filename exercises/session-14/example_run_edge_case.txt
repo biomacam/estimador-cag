@@ -1,0 +1,40 @@
+==============================================================================
+SESSION 14 - SUPERVISOR MULTI-AGENT RUN
+DEMO (scripted model and local retrieval)
+==============================================================================
+
+ROUTING
+  1. supervisor -> requirements_extractor [llm] demo router selects requirements_extractor
+  2. supervisor -> budget_searcher [llm] demo router selects budget_searcher
+  3. supervisor -> estimate_generator [llm] demo router selects estimate_generator
+  4. supervisor -> coherence_validator [llm] demo router selects coherence_validator
+  5. supervisor -> finish [llm] demo router selects finish
+
+TOOL PRIVILEGE
+  supervisor: (no tools)
+  requirements_extractor: (no tools)
+  budget_searcher: search_budgets
+  estimate_generator: derive_task_hours
+  coherence_validator: validate_estimate
+
+AUDIT TRAIL
+  [ok] requirements_extractor / extract_requirements tool=- digest=-: 2 requirements extracted
+  [ok] requirements_extractor / classify_components tool=- digest=-: 2 components: Backend API, Quantum key exchange
+  [denied] budget_searcher / tool:validate_estimate tool=validate_estimate digest=3107f8c1e02b: agent 'budget_searcher' attempted tool 'validate_estimate'; its declared privilege is ['search_budgets']
+  [ok] budget_searcher / tool:search_budgets tool=search_budgets digest=051aa32071b0: 2 historical items for 'Backend API (backend)'; hours=[1150.0, 940.0]
+  [ok] budget_searcher / tool:search_budgets tool=search_budgets digest=65f047258769: no historical items for 'Quantum key exchange (specialized)'
+  [ok] estimate_generator / tool:derive_task_hours tool=derive_task_hours digest=a1ad2a9643c6: 'Backend API': 1045h (reliability 0.54) from 2 analogs
+  [ok] estimate_generator / consolidate_estimate tool=- digest=-: total 120d over 2 components (confidence low)
+  [ok] coherence_validator / tool:validate_estimate tool=validate_estimate digest=81f30612e906: 1 issue(s) found
+  [ok] human / review_decision tool=- digest=-: human approve: auto-decided by the Session 14 runner
+
+HUMAN REVIEW
+  triggered: yes
+  - confidence 0.05 is below the 0.60 threshold
+  decision: approve
+
+ESTIMATE
+  Backend API: 120d
+  Quantum key exchange: unbudgeted
+  total: 120d; status: validated; confidence: 0.05
+  issue: 'Quantum key exchange' has no historical reference (unbudgeted).

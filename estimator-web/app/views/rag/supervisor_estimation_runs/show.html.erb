@@ -1,0 +1,97 @@
+<% content_for :title, "Supervisor · ejecución ##{@run.id}" %>
+<div class="max-w-5xl mx-auto px-4 py-10">
+  <div class="flex items-center justify-between mb-6">
+    <div>
+      <h1 class="text-3xl font-bold">Ejecución #<%= @run.id %></h1>
+      <p class="text-white/50 text-xs font-mono"><%= @run.estimation_id %></p>
+    </div>
+    <%= link_to "Bandeja", rag_supervisor_estimation_runs_path, class: "text-brand font-bold" %>
+  </div>
+  <% if flash[:alert] %>
+    <div class="p-4 mb-4 border border-warning rounded-md text-warning"><%= flash[:alert] %></div>
+  <% end %>
+  <% if flash[:notice] %>
+    <div class="p-4 mb-4 border border-white/20 rounded-md"><%= flash[:notice] %></div>
+  <% end %>
+  <p class="mb-4">Estado: <strong><%= @run.status.presence || @run.run_state %></strong></p>
+  <%= button_to "Actualizar desde el checkpoint", refresh_rag_supervisor_estimation_run_path(@run), class: "text-brand text-sm mb-6" %>
+
+  <% if @run.pending_review? %>
+    <section class="rounded-md border border-warning/40 p-5 mb-6">
+      <h2 class="font-bold text-warning mb-2">Esta estimación necesita revisión humana</h2>
+      <ul class="list-disc ml-5"><% Array(@run.review["reasons"]).each do |reason| %><li><%= reason %></li><% end %></ul>
+      <% if @run.review["confidence"] %>
+        <p class="text-sm mt-2">Confianza: <%= (@run.review["confidence"] * 100).round %>%
+          <% if @run.review["threshold"] %> · Umbral: <%= (@run.review["threshold"] * 100).round %>%<% end %>
+        </p>
+      <% end %>
+    </section>
+  <% end %>
+
+  <%= form_with url: resume_rag_supervisor_estimation_run_path(@run), method: :post do %>
+    <section class="rounded-md border border-white/10 p-5 mb-6">
+      <h2 class="font-bold mb-3">Estimación</h2>
+      <% if @run.estimate_components.empty? %>
+        <p class="text-white/60">No hay componentes disponibles.</p>
+      <% else %>
+        <table class="w-full text-sm">
+          <thead><tr><th class="text-left">Componente</th><th class="text-left">Justificación</th><th class="text-right">Días</th></tr></thead>
+          <tbody>
+            <% @run.estimate_components.each_with_index do |component, index| %>
+              <tr class="border-t border-white/10">
+                <td class="py-2"><%= component["name"] %></td>
+                <td class="py-2 text-white/60"><%= component["rationale"] %></td>
+                <td class="py-2 text-right">
+                  <% if @run.pending_review? %>
+                    <%= number_field_tag "components[#{index}][engineer_days]", component["engineer_days"], min: 0, step: 1,
+                          "aria-label": "Días para #{component['name']}", class: "w-24 bg-ink/60 border border-white/20 rounded-md p-1 text-right" %>
+                  <% else %>
+                    <%= component["engineer_days"].nil? ? "sin presupuestar" : component["engineer_days"] %>
+                  <% end %>
+                </td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+        <p class="mt-3 font-bold">Total: <%= @run.estimate["total_engineer_days"] %> días</p>
+      <% end %>
+    </section>
+    <% if @run.pending_review? %>
+      <%= label_tag :note, "Nota para el registro (opcional)", class: "block mb-2" %>
+      <%= text_field_tag :note, nil, maxlength: 2000, class: "w-full bg-ink/60 border border-white/20 rounded-md p-2 mb-4" %>
+      <div class="flex gap-3 mb-6">
+        <%= button_tag "Aprobar", name: :decision, value: "approve", class: "px-4 py-2 bg-brand text-ink-dark font-bold rounded-md" %>
+        <%= button_tag "Ajustar y aprobar", name: :decision, value: "adjust", class: "px-4 py-2 border border-white/20 rounded-md" %>
+        <%= button_tag "Rechazar", name: :decision, value: "reject", class: "px-4 py-2 border border-warning rounded-md" %>
+      </div>
+    <% end %>
+  <% end %>
+  <% if @run.payload["human_decision"].present? %>
+    <section class="border border-white/10 rounded-md p-5 mb-6">
+      <h2 class="font-bold mb-2">Decisión humana</h2>
+      <p><%= @run.payload["human_decision"]["decision"] %> · <%= @run.payload["human_decision"]["note"] %></p>
+    </section>
+  <% end %>
+  <% if @run.payload["errors"].present? %>
+    <section class="border border-warning/40 rounded-md p-5 mb-6">
+      <h2 class="font-bold mb-2">Avisos</h2>
+      <ul class="list-disc ml-5"><% @run.payload["errors"].each do |error| %><li><%= error %></li><% end %></ul>
+    </section>
+  <% end %>
+  <section class="border border-white/10 rounded-md p-5 mb-6">
+    <h2 class="font-bold mb-2">Enrutado del supervisor</h2>
+    <ol class="space-y-2">
+      <% Array(@run.payload["routing_history"]).each do |row| %>
+        <li><span class="font-mono"><%= row["step"].to_i + 1 %>. <%= row["next_agent"] %> (<%= row["source"] %>)</span> · <%= row["reason"] %></li>
+      <% end %>
+    </ol>
+  </section>
+  <section class="border border-white/10 rounded-md p-5">
+    <h2 class="font-bold mb-2">Auditoría de acciones</h2>
+    <ul class="space-y-2 text-sm">
+      <% Array(@run.payload["agent_contributions"]).each do |row| %>
+        <li><span class="font-mono"><%= row["agent"] %> · <%= row["action"] %> · <%= row["tool"] || "—" %> · <%= row["outcome"] %></span> · <%= row["summary"] %></li>
+      <% end %>
+    </ul>
+  </section>
+</div>

@@ -1,0 +1,68 @@
+<% content_for :title, "Ajustes · Estimator" %>
+<%
+  mode = @retrieval&.dig("RETRIEVAL_SEARCH_MODE") || {}
+  rerank = @retrieval&.dig("RERANKER_ENABLED") || {}
+  selected_mode = mode["overridden"] ? mode["effective"].to_s : ""
+  selected_rerank = rerank["overridden"] ? rerank["effective"].to_s : ""
+%>
+
+<div class="max-w-3xl mx-auto px-4 py-8">
+  <div class="mb-6">
+    <h1 class="text-2xl font-bold tracking-tighter text-white">Ajustes del servicio IA</h1>
+    <p class="text-white/60 mt-1 text-sm">
+      Toggles de retrieval que el servicio permite cambiar <span class="text-white font-bold">en caliente</span>
+      (se guardan en Redis y aplican en la siguiente búsqueda, sin reiniciar). Los modelos se configuran en el
+      <code class="font-mono">.env</code> del servicio.
+    </p>
+  </div>
+
+  <% if flash[:notice] %>
+    <div class="mb-6 p-4 rounded-md bg-success/15 border border-success text-white"><%= flash[:notice] %></div>
+  <% end %>
+  <% if flash[:alert] || flash.now[:alert] %>
+    <div class="mb-6 p-4 rounded-md bg-brand/15 border border-brand text-brand-soft"><%= flash[:alert] || flash.now[:alert] %></div>
+  <% end %>
+
+  <% if @retrieval %>
+    <%= form_with url: ai_settings_path, method: :patch, local: true, class: "space-y-6" do %>
+      <section class="rounded-md border border-white/10 p-5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-bold tracking-tight text-white">Modo de búsqueda</h2>
+          <span class="text-xs text-white/50">
+            efectivo <span class="font-mono font-bold text-white/80"><%= mode["effective"] %></span>
+            · por defecto <span class="font-mono"><%= mode["default"] %></span>
+            <% if mode["overridden"] %><span class="ml-1 px-1.5 py-0.5 rounded bg-brand/20 text-brand font-bold">override</span><% end %>
+          </span>
+        </div>
+        <p class="text-white/50 text-xs mt-1 mb-3">
+          <span class="font-mono">vector</span>: similitud coseno ·
+          <span class="font-mono">hybrid</span>: vector + búsqueda léxica fusionadas.
+        </p>
+        <%= select_tag :search_mode,
+              options_for_select([ [ "Por defecto del servicio (#{mode['default']})", "" ], [ "vector", "vector" ], [ "hybrid", "hybrid" ] ], selected_mode),
+              class: "bg-ink/60 border border-white/15 rounded-md px-3 py-2 text-white text-sm" %>
+      </section>
+
+      <section class="rounded-md border border-white/10 p-5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-bold tracking-tight text-white">Reranking</h2>
+          <span class="text-xs text-white/50">
+            efectivo <span class="font-mono font-bold text-white/80"><%= rerank["effective"] %></span>
+            · por defecto <span class="font-mono"><%= rerank["default"] %></span>
+            <% if rerank["overridden"] %><span class="ml-1 px-1.5 py-0.5 rounded bg-brand/20 text-brand font-bold">override</span><% end %>
+          </span>
+        </div>
+        <p class="text-white/50 text-xs mt-1 mb-3">
+          Reordena los candidatos con un cross-encoder
+          <% if @reranker_model %>(<span class="font-mono"><%= @reranker_model %></span>)<% end %>.
+        </p>
+        <%= select_tag :rerank,
+              options_for_select([ [ "Por defecto del servicio (#{rerank['default']})", "" ], [ "Activado", "true" ], [ "Desactivado", "false" ] ], selected_rerank),
+              class: "bg-ink/60 border border-white/15 rounded-md px-3 py-2 text-white text-sm" %>
+      </section>
+
+      <%= submit_tag "Guardar ajustes",
+            class: "px-5 py-2.5 bg-brand text-ink-dark font-bold tracking-tight rounded-md hover:bg-brand-strong transition-colors text-sm cursor-pointer" %>
+    <% end %>
+  <% end %>
+</div>

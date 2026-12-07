@@ -1,0 +1,13 @@
+<%
+  label, classes =
+    if run.paused?
+      [ "esperando revisión", "bg-warning/15 border-warning/40 text-warning" ]
+    elsif run.status == "validated"
+      [ "validada", "bg-success/15 border-success/40 text-success-light" ]
+    elsif run.status == "needs_review"
+      [ "necesita revisión", "bg-danger/15 border-danger/40 text-danger" ]
+    else
+      [ run.graph_state, "bg-white/10 border-white/20 text-white/60" ]
+    end
+%>
+<span class="px-2.5 py-0.5 rounded-md text-xs font-bold border <%= classes %>"><%= label %></span>

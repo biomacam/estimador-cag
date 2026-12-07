@@ -1,0 +1,46 @@
+<% content_for :title, "Corpus / Índice" %>
+
+<div class="max-w-5xl mx-auto px-4 py-10">
+  <div class="flex items-center justify-between mb-2">
+    <h1 class="text-3xl font-bold tracking-tighter text-white">Corpus / Índice</h1>
+    <%= link_to "Añadir información", new_rag_index_run_path,
+          class: "inline-flex items-center px-4 py-2 bg-brand text-ink-dark font-bold tracking-tight rounded-md hover:bg-brand-strong transition-colors text-sm" %>
+  </div>
+  <p class="text-white/50 text-sm mb-8">
+    Cada ampliación trocea, embebe e indexa información nueva en la BBDD vectorial (pgvector) que
+    consultan el RAG Wizard, el grafo y el supervisor.
+  </p>
+
+  <% if @runs.empty? %>
+    <p class="text-white/50">Aún no hay ampliaciones.</p>
+  <% else %>
+    <div class="rounded-md border border-white/10 overflow-hidden">
+      <table class="w-full text-sm">
+        <thead class="bg-ink/40 text-white/70">
+          <tr>
+            <th class="text-left p-3 font-bold tracking-tight">#</th>
+            <th class="text-left p-3 font-bold tracking-tight">Tipo</th>
+            <th class="text-left p-3 font-bold tracking-tight">Origen</th>
+            <th class="text-left p-3 font-bold tracking-tight">Estado</th>
+            <th class="text-right p-3 font-bold tracking-tight">Creada</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-white/10">
+          <% @runs.each do |run| %>
+            <tr class="hover:bg-white/5">
+              <td class="p-3 font-mono">
+                <%= link_to "##{run.id}", rag_index_run_path(run), class: "text-brand hover:text-brand-soft font-bold" %>
+              </td>
+              <td class="p-3 text-white/70"><%= run.catalog? ? "Catálogo (asíncrona)" : "Presupuesto JSON" %></td>
+              <td class="p-3 font-mono text-white/70">
+                <%= run.catalog? ? run.source_name : run.results.map { |r| r["budget_id"] }.join(", ") %>
+              </td>
+              <td class="p-3"><%= render "status_badge", run: run %></td>
+              <td class="p-3 text-right text-white/50"><%= run.created_at&.strftime("%d/%m %H:%M") %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  <% end %>
+</div>

@@ -1,0 +1,162 @@
+<% content_for :title, "Grafo · ejecución ##{@run.id}" %>
+
+<div class="max-w-4xl mx-auto px-4 py-10">
+  <div class="flex items-center justify-between mb-6">
+    <div>
+      <h1 class="text-3xl font-bold tracking-tighter text-white">Ejecución #<%= @run.id %></h1>
+      <p class="text-white/40 text-xs font-mono mt-1">thread_id <%= @run.estimation_id %></p>
+    </div>
+    <div class="flex items-center gap-3">
+      <%= render "status_badge", run: @run %>
+      <%= link_to "Histórico", rag_graph_estimation_runs_path, class: "text-sm text-brand hover:text-brand-soft font-bold" %>
+    </div>
+  </div>
+
+  <% if flash[:alert] %>
+    <div class="p-4 mb-4 rounded-md bg-brand/15 border border-brand text-brand-soft"><%= flash[:alert] %></div>
+  <% end %>
+  <% if flash[:notice] %>
+    <div class="p-4 mb-4 rounded-md bg-success/15 border border-success text-white"><%= flash[:notice] %></div>
+  <% end %>
+
+  <%= button_to "Actualizar desde el checkpoint", refresh_rag_graph_estimation_run_path(@run),
+        class: "text-xs font-bold text-brand hover:text-brand-soft mb-6" %>
+
+  <% if @run.issues.any? %>
+    <section class="rounded-md border border-warning/40 bg-warning/5 p-5 mb-6">
+      <h2 class="text-sm font-bold tracking-tight text-warning uppercase mb-3">
+        <%= @run.paused? ? "El grafo se ha pausado: incidencias de los guardarraíles" : "Incidencias de los guardarraíles" %>
+      </h2>
+      <ul class="space-y-1.5">
+        <% @run.issues.each do |issue| %>
+          <li class="text-sm text-white/80 flex gap-2"><span class="text-warning">·</span><span><%= issue %></span></li>
+        <% end %>
+      </ul>
+    </section>
+  <% end %>
+
+  <%= form_with url: resume_rag_graph_estimation_run_path(@run), method: :post, local: true,
+        data: { controller: "form-loading", action: "submit->form-loading#start" } do %>
+    <section class="rounded-md border border-white/10 p-5 mb-6">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-sm font-bold tracking-tight text-white/70 uppercase">Estimación</h2>
+        <% if @run.estimate["confidence"] %>
+          <span class="text-xs text-white/50">Confianza <span class="font-bold text-white/80"><%= @run.estimate["confidence"] %></span></span>
+        <% end %>
+      </div>
+
+      <% if @run.estimate_components.empty? %>
+        <p class="text-white/40 text-sm">El grafo no llegó a producir componentes.</p>
+      <% else %>
+        <table class="w-full text-sm">
+          <thead class="text-white/50 text-xs">
+            <tr>
+              <th class="text-left py-2 font-bold">Componente</th>
+              <th class="text-left py-2 font-bold">Justificación</th>
+              <th class="text-right py-2 font-bold w-28">Días</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-white/5">
+            <% @run.estimate_components.each_with_index do |component, index| %>
+              <tr>
+                <td class="py-2 text-white/90"><%= component["name"] %></td>
+                <td class="py-2 text-white/50 text-xs"><%= component["rationale"] %></td>
+                <td class="py-2 text-right">
+                  <% if @run.paused? %>
+                    <%= number_field_tag "components[#{index}][engineer_days]", component["engineer_days"], min: 0, step: 1,
+                          "aria-label": "Días para #{component['name']}",
+                          class: "w-24 bg-ink/60 border rounded-md px-2 py-1 text-right text-white text-sm #{component['engineer_days'].nil? ? 'border-danger/60' : 'border-white/15'}" %>
+                  <% elsif component["engineer_days"] %>
+                    <span class="text-white/90"><%= component["engineer_days"] %>d</span>
+                  <% else %>
+                    <span class="text-danger text-xs font-bold">sin presupuestar</span>
+                  <% end %>
+                </td>
+              </tr>
+            <% end %>
+          </tbody>
+          <tfoot>
+            <tr class="border-t border-white/15">
+              <td class="py-2 font-bold text-white/80" colspan="2">Total</td>
+              <td class="py-2 text-right font-bold text-white text-lg"><%= @run.estimate["total_engineer_days"] || "—" %>d</td>
+            </tr>
+          </tfoot>
+        </table>
+        <% if @run.estimate["reasoning"].present? %>
+          <p class="text-white/50 text-xs mt-3"><%= @run.estimate["reasoning"] %></p>
+        <% end %>
+      <% end %>
+    </section>
+
+    <% if @run.paused? %>
+      <section class="rounded-md border border-white/10 p-5 mb-6">
+        <h2 class="text-sm font-bold tracking-tight text-white/70 uppercase mb-3">Decisión humana</h2>
+        <p class="text-white/40 text-xs mb-3">
+          Edita los días si hace falta: el servicio recalcula el total y vuelve a pasar los guardarraíles.
+          Tu decisión fija el <span class="font-mono">status</span> final.
+        </p>
+        <%= label_tag :comment, "Comentario (opcional)", class: "block text-xs font-bold text-white/70 uppercase mb-2" %>
+        <%= text_field_tag :comment, nil, maxlength: 2000,
+              class: "w-full bg-ink/60 border border-white/15 rounded-md px-3 py-2 text-white text-sm mb-4" %>
+        <div class="flex items-center gap-3">
+          <%= button_tag "Validar", name: "decision", value: "validate", type: :submit,
+                data: { form_loading_target: "submit" },
+                class: "px-4 py-2 bg-brand text-ink-dark font-bold tracking-tight rounded-md hover:bg-brand-strong transition-colors text-sm" %>
+          <%= button_tag "Mantener en revisión", name: "decision", value: "needs_review", type: :submit,
+                class: "px-4 py-2 border border-white/20 text-white font-bold tracking-tight rounded-md hover:bg-white/5 transition-colors text-sm" %>
+        </div>
+      </section>
+    <% end %>
+  <% end %>
+
+  <% if @run.review_decision.present? %>
+    <section class="rounded-md border border-white/10 p-5 mb-6">
+      <h2 class="text-sm font-bold tracking-tight text-white/70 uppercase mb-3">Decisión registrada</h2>
+      <p class="text-sm text-white/80">
+        <span class="font-bold"><%= @run.review_decision["validated"] ? "validada" : "mantenida en revisión" %></span>
+        <% if @run.review_decision["comment"].present? %>
+          <span class="text-white/50">· <%= @run.review_decision["comment"] %></span>
+        <% end %>
+      </p>
+      <% remaining = Array(@run.review_decision["remaining_issues"]) %>
+      <% if remaining.any? %>
+        <p class="text-xs text-white/50 mt-2">Incidencias que siguen abiertas tras la edición: <%= remaining.size %></p>
+      <% end %>
+    </section>
+  <% end %>
+
+  <% if @run.requirements.any? %>
+    <section class="rounded-md border border-white/10 p-5 mb-6">
+      <h2 class="text-sm font-bold tracking-tight text-white/70 uppercase mb-3">Requisitos extraídos</h2>
+      <ul class="list-disc ml-5 text-sm text-white/70 space-y-1">
+        <% @run.requirements.each do |requirement| %><li><%= requirement %></li><% end %>
+      </ul>
+    </section>
+  <% end %>
+
+  <% if @run.budget_matches.any? %>
+    <section class="rounded-md border border-white/10 p-5">
+      <h2 class="text-sm font-bold tracking-tight text-white/70 uppercase mb-3">Referencias históricas</h2>
+      <table class="w-full text-xs">
+        <thead class="text-white/50">
+          <tr>
+            <th class="text-left py-1 font-bold">Componente</th>
+            <th class="text-left py-1 font-bold">Presupuesto</th>
+            <th class="text-right py-1 font-bold">Horas</th>
+            <th class="text-right py-1 font-bold">Distancia</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-white/5">
+          <% @run.budget_matches.each do |match| %>
+            <tr>
+              <td class="py-1 text-white/80"><%= match["component"] %></td>
+              <td class="py-1 font-mono text-white/60"><%= match["reference_budget_id"] || "—" %></td>
+              <td class="py-1 text-right text-white/70"><%= match["amount"] %></td>
+              <td class="py-1 text-right text-white/50 font-mono"><%= match["distance"]&.round(3) %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </section>
+  <% end %>
+</div>

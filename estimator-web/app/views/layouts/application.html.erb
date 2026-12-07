@@ -27,14 +27,26 @@
                 class: "h-7 w-auto" %>
         <% end %>
         <span class="text-white font-bold tracking-tight text-lg">Estimator</span>
-        <nav class="ml-auto flex items-center gap-4 text-sm">
+        <nav class="ml-auto flex flex-wrap justify-end items-center gap-x-4 gap-y-1 text-sm">
           <%# One link per context of the Master's journey; active section in brand. %>
           <%= link_to "Estimación", new_estimation_path,
                 class: "font-bold tracking-tight hover:text-white #{controller_name == 'estimations' ? 'text-brand' : 'text-white/80'}" %>
           <%= link_to "Conversación", new_chat_session_path,
                 class: "font-bold tracking-tight hover:text-white #{controller_name == 'chat_sessions' ? 'text-brand' : 'text-white/80'}" %>
           <%= link_to "RAG Lab", new_rag_chunking_comparison_path,
-                class: "font-bold tracking-tight hover:text-white #{controller_path.start_with?('rag/') ? 'text-brand' : 'text-white/80'}" %>
+                class: "font-bold tracking-tight hover:text-white #{controller_name == 'chunking_comparisons' ? 'text-brand' : 'text-white/80'}" %>
+          <%= link_to "Supervisor", rag_supervisor_estimation_runs_path,
+                class: "font-bold tracking-tight hover:text-white #{controller_name == 'supervisor_estimation_runs' ? 'text-brand' : 'text-white/80'}" %>
+          <%= link_to "RAG Wizard", new_rag_estimation_run_path,
+                class: "font-bold tracking-tight hover:text-white #{controller_name == 'estimation_runs' ? 'text-brand' : 'text-white/80'}" %>
+          <%= link_to "Corpus", rag_index_runs_path,
+                class: "font-bold tracking-tight hover:text-white #{controller_name == 'index_runs' ? 'text-brand' : 'text-white/80'}" %>
+          <%= link_to "Grafo", new_rag_graph_estimation_run_path,
+                class: "font-bold tracking-tight hover:text-white #{controller_name == 'graph_estimation_runs' ? 'text-brand' : 'text-white/80'}" %>
+          <%= link_to "Agentes", agents_profiles_path,
+                class: "font-bold tracking-tight hover:text-white #{controller_path.start_with?('agents/') ? 'text-brand' : 'text-white/80'}" %>
+          <%= link_to "Ajustes", ai_settings_path,
+                class: "font-bold tracking-tight hover:text-white #{controller_name == 'ai_settings' ? 'text-brand' : 'text-white/80'}" %>
         </nav>
       </div>
     </header>

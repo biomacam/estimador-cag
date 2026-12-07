@@ -46,11 +46,12 @@ def saver_conninfo(settings: Settings | None = None) -> str:
 async def open_checkpointer() -> AsyncIterator[AsyncPostgresSaver]:
     """Open a pooled ``AsyncPostgresSaver`` over the project Postgres and set it up.
 
-    A run paused at the human gate (``GRAPH_HITL_ENABLED``) can sit idle for hours or
-    days; a single long-lived connection may be dropped by the server or a NAT in the
-    meantime. The pool validates/reconnects on checkout, so a late resume always gets
-    a live connection. ``setup()`` is idempotent (creates the tables on first run), so
-    calling it on every startup is safe. The pool closes when the context exits.
+    A run paused at either the S13 gate (``GRAPH_HITL_ENABLED``) or the S14
+    signal-based review gate can sit idle for hours or days; a single long-lived
+    connection may be dropped by the server or a NAT in the meantime. The pool
+    validates/reconnects on checkout, so a late resume always gets a live connection.
+    ``setup()`` is idempotent (creates the tables on first run), so calling it on
+    every startup is safe. The pool closes when the context exits.
     """
     pool = AsyncConnectionPool(
         conninfo=saver_conninfo(),

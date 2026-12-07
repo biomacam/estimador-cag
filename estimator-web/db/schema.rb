@@ -10,9 +10,49 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_06_04_150000) do
+ActiveRecord::Schema[8.0].define(version: 2026_07_20_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
+
+  create_table "active_storage_attachments", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "record_type", null: false
+    t.bigint "record_id", null: false
+    t.bigint "blob_id", null: false
+    t.datetime "created_at", null: false
+    t.index ["blob_id"], name: "index_active_storage_attachments_on_blob_id"
+    t.index ["record_type", "record_id", "name", "blob_id"], name: "index_active_storage_attachments_uniqueness", unique: true
+  end
+
+  create_table "active_storage_blobs", force: :cascade do |t|
+    t.string "key", null: false
+    t.string "filename", null: false
+    t.string "content_type"
+    t.text "metadata"
+    t.string "service_name", null: false
+    t.bigint "byte_size", null: false
+    t.string "checksum"
+    t.datetime "created_at", null: false
+    t.index ["key"], name: "index_active_storage_blobs_on_key", unique: true
+  end
+
+  create_table "active_storage_variant_records", force: :cascade do |t|
+    t.bigint "blob_id", null: false
+    t.string "variation_digest", null: false
+    t.index ["blob_id", "variation_digest"], name: "index_active_storage_variant_records_uniqueness", unique: true
+  end
+
+  create_table "agent_profiles", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "agent_type", default: "handwritten", null: false
+    t.text "persona"
+    t.jsonb "config", default: {}, null: false
+    t.boolean "is_default", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["agent_type", "is_default"], name: "index_agent_profiles_on_agent_type_and_is_default"
+    t.index ["agent_type", "name"], name: "index_agent_profiles_on_agent_type_and_name", unique: true
+  end
 
   create_table "chat_sessions", force: :cascade do |t|
     t.string "remote_session_id", null: false
@@ -37,6 +77,24 @@ ActiveRecord::Schema[8.0].define(version: 2026_06_04_150000) do
     t.index ["created_at"], name: "index_chunking_comparisons_on_created_at"
   end
 
+  create_table "estimation_runs", force: :cascade do |t|
+    t.text "transcript", null: false
+    t.string "status", default: "started", null: false
+    t.string "current_step", default: "transcript", null: false
+    t.jsonb "reformulation", default: {}, null: false
+    t.jsonb "retrieval", default: {}, null: false
+    t.jsonb "augmentation", default: {}, null: false
+    t.jsonb "generation", default: {}, null: false
+    t.jsonb "adjusted_breakdown", default: {}, null: false
+    t.string "idempotency_key"
+    t.integer "duration_ms"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.jsonb "structure", default: {}, null: false
+    t.jsonb "task_hours", default: {}, null: false
+    t.index ["created_at"], name: "index_estimation_runs_on_created_at"
+  end
+
   create_table "estimations", force: :cascade do |t|
     t.text "description", null: false
     t.string "project_type", null: false
@@ -52,5 +110,45 @@ ActiveRecord::Schema[8.0].define(version: 2026_06_04_150000) do
     t.index ["created_at"], name: "index_estimations_on_created_at"
   end
 
+  create_table "graph_estimation_runs", force: :cascade do |t|
+    t.text "transcript", null: false
+    t.string "estimation_id", null: false
+    t.string "graph_state", default: "starting", null: false
+    t.string "status"
+    t.jsonb "payload", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_at"], name: "index_graph_estimation_runs_on_created_at"
+    t.index ["estimation_id"], name: "index_graph_estimation_runs_on_estimation_id", unique: true
+  end
+
+  create_table "index_runs", force: :cascade do |t|
+    t.string "kind", default: "catalog", null: false
+    t.string "source_name"
+    t.string "job_id"
+    t.string "status", default: "pending", null: false
+    t.integer "documents_count", default: 0, null: false
+    t.text "error_message"
+    t.jsonb "payload", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_at"], name: "index_index_runs_on_created_at"
+    t.index ["job_id"], name: "index_index_runs_on_job_id"
+  end
+
+  create_table "supervisor_estimation_runs", force: :cascade do |t|
+    t.text "transcript", null: false
+    t.string "estimation_id", null: false
+    t.string "run_state", default: "starting", null: false
+    t.string "status"
+    t.jsonb "payload", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["estimation_id"], name: "index_supervisor_estimation_runs_on_estimation_id", unique: true
+    t.index ["run_state", "status"], name: "index_supervisor_estimation_runs_on_run_state_and_status"
+  end
+
+  add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
+  add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "estimations", "chat_sessions"
 end
