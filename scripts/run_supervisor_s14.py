@@ -19,8 +19,19 @@ if str(REPO_ROOT) not in sys.path:
 
 from app.config import get_settings
 from app.graph.supervisor.build import build_supervisor_graph
-from app.graph.supervisor.privilege import AGENT_PRIVILEGES, guarded_dispatch
-from app.graph.supervisor.schemas import SupervisorDecision
+from app.graph.supervisor.privilege import guarded_dispatch
+from app.graph.supervisor.sandbox import (
+    AGENT_TOOL_GRANTS,
+    SAVE_ESTIMATE_TOOL,
+    TOOL_RISK,
+    ActionRequest,
+    execute_guarded,
+)
+from app.graph.supervisor.schemas import (
+    EstimateProposal,
+    SupervisorDecision,
+    SynthesizedEstimate,
+)
 
 DEFAULT_TRANSCRIPT = (
     REPO_ROOT / "exercises" / "session-14" / "sample_transcript_edge_case.txt"
@@ -67,7 +78,35 @@ def _install_demo_mode() -> None:
                 ]
             )
 
-        def complete_structured(self, *, response_model, **_kwargs):
+        def complete_structured(self, *, response_model, system_prompt="", **_kwargs):
+            if response_model is EstimateProposal:
+                if "RISK-FIRST" in system_prompt:
+                    return EstimateProposal(
+                        stance="conservative",
+                        total_engineer_days=210,
+                        assumptions=["Quantum key exchange has no internal precedent"],
+                        risks=["Undocumented third-party protocol", "Security audit"],
+                        reasoning="Scripted risk-first proposal.",
+                    ), {}
+                return EstimateProposal(
+                    stance="aggressive",
+                    total_engineer_days=130,
+                    assumptions=["Backend API reuses the historical analog"],
+                    risks=["Quantum integration may need a spike"],
+                    reasoning="Scripted reuse-first proposal.",
+                ), {}
+            if response_model is SynthesizedEstimate:
+                return SynthesizedEstimate(
+                    low=130,
+                    high=220,
+                    driving_assumptions=["Maturity of the quantum key exchange SDK"],
+                    open_questions=[
+                        "Is there a sandbox and documentation for the key exchange?",
+                        "Is a formal security audit in scope?",
+                    ],
+                    confidence="low",
+                    reasoning="Scripted bracket between both stances.",
+                ), {}
             if response_model is SupervisorDecision:
                 target = next(self.routes)
                 return SupervisorDecision(
@@ -142,6 +181,34 @@ def _install_violation_probe() -> None:
     agents.budget_searcher = probing_budget_searcher
     build.AGENT_NODES["budget_searcher"] = probing_budget_searcher
 
+    original_persistence = agents.persistence_agent
+
+    async def probing_persistence_agent(state):
+        """Attempt a cross-run write first: tenancy must deny it before the real save."""
+        _result, denial = await execute_guarded(
+            ActionRequest(
+                agent="persistence_agent",
+                tool=SAVE_ESTIMATE_TOOL,
+                args={
+                    "estimation_id": "another-run",
+                    "estimate": state.get("estimate") or {},
+                },
+                estimation_id=state.get("estimation_id"),
+                step=int(state.get("supervisor_steps") or 0),
+            ),
+            state,
+        )
+        update = await original_persistence(state)
+        return {
+            **update,
+            "agent_contributions": [
+                denial,
+                *(update.get("agent_contributions") or []),
+            ],
+        }
+
+    build.persistence_agent = probing_persistence_agent
+
 
 def _render(state: dict, decision: str | None, *, demo: bool) -> str:
     lines = [
@@ -159,8 +226,9 @@ def _render(state: dict, decision: str | None, *, demo: bool) -> str:
         )
 
     lines.extend(["", "TOOL PRIVILEGE"])
-    for agent, tools in AGENT_PRIVILEGES.items():
-        lines.append(f"  {agent}: {', '.join(sorted(tools)) or '(no tools)'}")
+    for agent, tools in AGENT_TOOL_GRANTS.items():
+        granted = ", ".join(f"{tool} ({TOOL_RISK[tool]})" for tool in sorted(tools))
+        lines.append(f"  {agent}: {granted or '(no tools)'}")
 
     lines.extend(["", "AUDIT TRAIL"])
     for row in state.get("agent_contributions") or []:
@@ -193,6 +261,40 @@ def _render(state: dict, decision: str | None, *, demo: bool) -> str:
         f"status: {state.get('status')}; confidence: n/a"
     )
     lines.extend(f"  issue: {issue}" for issue in state.get("errors") or [])
+
+    if state.get("persist_requested"):
+        saved = state.get("saved") or {}
+        status = "yes" if saved.get("ok") else "no"
+        detail = saved.get("error") or saved.get("summary") or "not attempted"
+        lines.extend(["", "PERSISTENCE (sandboxed)", f"  saved: {status} ({detail})"])
+    if state.get("proposals"):
+        lines.extend(["", "COMPETITION"])
+        for proposal in state["proposals"]:
+            lines.append(
+                f"  [{proposal.get('stance')}] {proposal.get('total_engineer_days')}d"
+            )
+            lines.extend(
+                f"    assumption: {item}" for item in proposal.get("assumptions") or []
+            )
+            lines.extend(f"    risk: {item}" for item in proposal.get("risks") or [])
+        divergence = state.get("divergence") or {}
+        lines.append(
+            f"  divergence: spread {divergence.get('spread')}d, "
+            f"ratio {divergence.get('ratio')} ({divergence.get('level')})"
+        )
+        synthesis = state.get("synthesis") or {}
+        lines.append(
+            f"  synthesis: range {synthesis.get('low')}..{synthesis.get('high')}d "
+            f"(confidence {synthesis.get('confidence')})"
+        )
+        lines.extend(
+            f"    driving assumption: {item}"
+            for item in synthesis.get("driving_assumptions") or []
+        )
+        lines.extend(
+            f"    open question: {item}"
+            for item in synthesis.get("open_questions") or []
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -245,10 +347,14 @@ async def _run_async(args: argparse.Namespace) -> int:
         _install_violation_probe()
 
     estimation_id = args.estimation_id or f"s14-{transcript_path.stem}"
+    competitive = args.compete or settings.SUPERVISOR_COMPETITION_ENABLED
+    sandboxed = args.sandbox or settings.SUPERVISOR_PERSISTENCE_ENABLED
     if args.memory:
         from langgraph.checkpoint.memory import MemorySaver
 
-        graph = build_supervisor_graph(MemorySaver())
+        graph = build_supervisor_graph(
+            MemorySaver(), competitive=competitive, sandboxed=sandboxed
+        )
         state, answered = await _run(
             graph, transcript_path.read_text(encoding="utf-8"), estimation_id, args.decision
         )
@@ -256,7 +362,9 @@ async def _run_async(args: argparse.Namespace) -> int:
         from app.graph.checkpointer import open_checkpointer
 
         async with open_checkpointer() as checkpointer:
-            graph = build_supervisor_graph(checkpointer)
+            graph = build_supervisor_graph(
+                checkpointer, competitive=competitive, sandboxed=sandboxed
+            )
             state, answered = await _run(
                 graph,
                 transcript_path.read_text(encoding="utf-8"),
@@ -287,6 +395,16 @@ def main() -> int:
     parser.add_argument("--stub", action="store_true")
     parser.add_argument("--violate", action="store_true")
     parser.add_argument("--demo", action="store_true")
+    parser.add_argument(
+        "--compete",
+        action="store_true",
+        help="Run the estimate step as a conservative-vs-aggressive competition.",
+    )
+    parser.add_argument(
+        "--sandbox",
+        action="store_true",
+        help="Queue a guarded, human-authorised save_estimate after the review gate.",
+    )
     parser.add_argument("--out")
     return asyncio.run(_run_async(parser.parse_args()))
 

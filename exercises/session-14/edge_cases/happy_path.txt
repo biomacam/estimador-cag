@@ -1,0 +1,9 @@
+Discovery meeting — Project "Supplier Portal"
+
+Client: a mid-sized retailer. Consultant: estimation team.
+
+The retailer wants a backend API for supplier accounts and purchase orders, and a web
+app where suppliers upload invoices and track payment status. Scope is closed and
+signed off: the screens, the order workflow and the integrations with the existing ERP
+are documented. The team has delivered several very similar supplier portals, and the
+client accepts the usual delivery pace for this kind of project.

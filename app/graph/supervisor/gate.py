@@ -35,6 +35,10 @@ def review_reasons(
         reasons.append(
             f"only {grounded}/{total} components have any precedent in historical budgets"
         )
+    if state.get("persist_requested"):
+        reasons.append(
+            "an irreversible save_estimate is queued; the human review authorises the write"
+        )
     return reasons
 
 

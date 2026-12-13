@@ -1,0 +1,12 @@
+Discovery meeting — Project "Titan Payments"
+
+Client: a regional payments operator. Consultant: estimation team.
+
+They need a backend API for merchant onboarding and a web app for merchants to review
+their transactions. Similar onboarding APIs exist in our history.
+
+The client's architect insists the onboarding API alone will take at least a year and a
+half of work: it must support every regional regulator, replay ten years of historical
+merchant files, and keep running during a full data-centre migration. Our historical
+onboarding APIs were delivered in a couple of weeks. The web app is a standard
+transaction viewer with filters and CSV export.

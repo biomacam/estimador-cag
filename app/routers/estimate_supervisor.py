@@ -85,6 +85,10 @@ def _response(estimation_id: str, values: dict, interrupts=(), *, paused=False):
         routing_history=values.get("routing_history") or [],
         agent_contributions=values.get("agent_contributions") or [],
         privilege_violations=privilege_violations(values),
+        proposals=values.get("proposals") or [],
+        divergence=values.get("divergence"),
+        synthesis=values.get("synthesis"),
+        saved=values.get("saved"),
     )
 
 
@@ -137,6 +141,8 @@ async def resume_supervisor(
             result = await graph.ainvoke(
                 Command(resume=payload.model_dump(exclude_none=True)), config
             )
+    except HTTPException:
+        raise
     except Exception as exc:
         raise _failure(exc, request_id, "supervisor_estimate_resume_failed") from exc
     return _response(estimation_id, result, result.get("__interrupt__"))

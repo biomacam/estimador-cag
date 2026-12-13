@@ -78,6 +78,13 @@ class SupervisorState(EstimationState, total=False):
     routing_history: Annotated[list[RoutingRecord], merge_routing_history]
     agent_contributions: Annotated[list[AgentContribution], append_contributions]
     component_anchors: list[dict]
+    # Competition pattern (only set when SUPERVISOR_COMPETITION_ENABLED).
+    proposals: list[dict]
+    divergence: dict | None
+    synthesis: dict | None
+    # Sandboxed persistence (only set when SUPERVISOR_PERSISTENCE_ENABLED).
+    persist_requested: bool | None
+    saved: dict | None
     validation: dict | None
     confidence: float | None
     out_of_range: bool | None

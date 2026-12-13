@@ -22,10 +22,17 @@ from app.graph.nodes import (
 )
 from app.graph.schemas import ConsolidatedEstimate
 from app.graph.state import BudgetMatch, Component
+from app.graph.supervisor.competition import COMPETITION_GRAPH, compute_divergence
 from app.graph.supervisor.privilege import (
     CALCULATE_TOOL,
     guarded_dispatch,
     record_model_action,
+)
+from app.graph.supervisor.sandbox import (
+    PERSISTENCE_AGENT,
+    SAVE_ESTIMATE_TOOL,
+    ActionRequest,
+    execute_guarded,
 )
 from app.graph.supervisor.state import SupervisorState
 from app.rag.agent_retrieval import make_retrieval_backend
@@ -262,6 +269,122 @@ async def estimate_generator(state: SupervisorState) -> dict:
         }
 
 
+def _competition_brief(state: SupervisorState, estimate: dict, anchors: list[dict]) -> str:
+    """Shared evidence both competing estimators read."""
+    matches = state.get("budget_matches") or []
+    anchor_by_name = {anchor["name"]: anchor for anchor in anchors}
+    lines = [
+        (
+            "Project components, historical reference budgets (engineer-hours) and "
+            "deterministic consensus anchors:"
+        )
+    ]
+    for component in state.get("components") or []:
+        references = _references_for(component["name"], matches)
+        reference_text = (
+            ", ".join(f"{hours:.0f}h" for hours in references)
+            if references
+            else "no historical references"
+        )
+        anchor = anchor_by_name.get(component["name"]) or {}
+        anchor_text = (
+            f" | anchor {anchor['estimated_hours']}h" if anchor.get("has_match") else ""
+        )
+        lines.append(
+            f"- {component['name']} [{component['category']}]: "
+            f"{reference_text}{anchor_text}"
+        )
+    lines.append(
+        "\nGrounded consolidation total (engineer-days): "
+        f"{estimate.get('total_engineer_days')}"
+    )
+    return "\n".join(lines)
+
+
+async def competitive_estimate_generator(state: SupervisorState) -> dict:
+    """The estimate step run as a conservative-vs-aggressive competition.
+
+    Keeps the ``estimate_generator`` node name, so routing and privileges are unchanged.
+    The grounded estimate is produced first (same shape for the validator); the
+    competition then attaches a range and publishes the arithmetic divergence, which
+    the validator folds into the confidence the human gate reads.
+    """
+    base = await estimate_generator(state)
+    with logfire.span("agent: competitive_estimate_generator"):
+        step = _step_of(state)
+        estimation_id = state.get("estimation_id")
+        model = get_settings().GRAPH_GENERATION_MODEL
+        brief = _competition_brief(
+            state, base["estimate"], base.get("component_anchors") or []
+        )
+
+        started = perf_counter()
+        sub = await COMPETITION_GRAPH.ainvoke({"brief": brief})
+        duration_ms = int((perf_counter() - started) * 1000)
+        proposals = sub.get("proposals") or []
+        divergence = sub.get("divergence") or compute_divergence(proposals)
+        synthesis = sub.get("synthesis") or {}
+
+        estimate = dict(base["estimate"])
+        if synthesis:
+            estimate["range"] = {
+                "low": synthesis.get("low"),
+                "high": synthesis.get("high"),
+            }
+            estimate["open_questions"] = synthesis.get("open_questions") or []
+
+        contributions = list(base.get("agent_contributions") or [])
+        for proposal in proposals:
+            contributions.append(
+                record_model_action(
+                    "estimate_generator",
+                    f"competition_{proposal.get('stance')}",
+                    step=step,
+                    estimation_id=estimation_id,
+                    model=model,
+                    summary=f"{proposal.get('stance')} total = "
+                    f"{proposal.get('total_engineer_days')}d",
+                )
+            )
+        contributions.append(
+            record_model_action(
+                "estimate_generator",
+                "competition_synthesis",
+                step=step,
+                estimation_id=estimation_id,
+                model=model,
+                summary=f"range {synthesis.get('low')}..{synthesis.get('high')}d, "
+                f"divergence {divergence.get('ratio')} ({divergence.get('level')})",
+                duration_ms=duration_ms,
+            )
+        )
+        log.info(
+            "supervisor_agent_competitive_estimate_generator",
+            divergence=divergence.get("ratio"),
+            level=divergence.get("level"),
+        )
+        return {
+            **base,
+            "estimate": estimate,
+            "proposals": proposals,
+            "divergence": divergence,
+            "synthesis": synthesis,
+            "agent_contributions": contributions,
+        }
+
+
+def _apply_divergence_penalty(confidence: float, divergence: dict | None) -> float:
+    """Lower confidence by ``SUPERVISOR_DIVERGENCE_PENALTY * ratio`` (ratio capped at 1).
+
+    Without a competition there is no divergence and confidence is unchanged.
+    """
+    ratio = float((divergence or {}).get("ratio") or 0.0)
+    if ratio <= 0.0:
+        return confidence
+    penalty = get_settings().SUPERVISOR_DIVERGENCE_PENALTY * min(ratio, 1.0)
+    return max(0.0, min(1.0, confidence - penalty))
+
+
 def _confidence_score(
     estimate: dict, issues: list[str], grounded: int, total: int
 ) -> float:
@@ -315,6 +438,8 @@ async def coherence_validator(state: SupervisorState) -> dict:
         )
         total = len(components)
         confidence = _confidence_score(estimate, issues, grounded, total)
+        # A wide spread between the competing estimators can trip the gate on its own.
+        confidence = _apply_divergence_penalty(confidence, state.get("divergence"))
         log.info(
             "supervisor_agent_coherence_validator",
             issues=len(issues),
@@ -335,3 +460,38 @@ async def coherence_validator(state: SupervisorState) -> dict:
         if issues:
             update["errors"] = issues
         return update
+
+
+def requesting_persistence(validator):
+    """Wrap the validator so it queues the irreversible save.
+
+    The queued write is a gate trigger: the human pause is what authorises the save
+    later executed by ``persistence_agent``. Done at build time so the flag and the
+    persistence node can never be enabled independently.
+    """
+
+    async def node(state: SupervisorState) -> dict:
+        return {**await validator(state), "persist_requested": True}
+
+    return node
+
+
+async def persistence_agent(state: SupervisorState) -> dict:
+    """The only agent allowed to write; every attempt goes through ``execute_guarded``."""
+    with logfire.span("agent: persistence_agent"):
+        estimation_id = state.get("estimation_id")
+        request = ActionRequest(
+            agent=PERSISTENCE_AGENT,
+            tool=SAVE_ESTIMATE_TOOL,
+            args={
+                "estimation_id": estimation_id,
+                "estimate": state.get("estimate") or {},
+            },
+            estimation_id=estimation_id,
+            step=_step_of(state),
+        )
+        result, contribution = await execute_guarded(request, state)
+        log.info(
+            "supervisor_agent_persistence", outcome=contribution.get("outcome")
+        )
+        return {"saved": result, "agent_contributions": [contribution]}

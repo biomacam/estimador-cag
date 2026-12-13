@@ -156,3 +156,11 @@ def test_supervisor_endpoint_reports_and_resumes_a_pending_review(monkeypatch):
     assert resumed.status_code == 200
     assert resumed.json()["status"] == "validated"
     assert graph.resume_payload == {"decision": "approve", "note": "reviewed"}
+
+    again = client.post(
+        "/v1/estimate/supervisor/sup-review/resume",
+        json={"decision": "reject"},
+        headers=headers,
+    )
+    assert again.status_code == 409
+    assert graph.resume_payload == {"decision": "approve", "note": "reviewed"}

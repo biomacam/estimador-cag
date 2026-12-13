@@ -157,6 +157,14 @@ class Settings(BaseSettings):
     SUPERVISOR_MIN_GROUNDED_RATIO: float = Field(default=0.5, ge=0.0, le=1.0)
     SUPERVISOR_PRIVILEGE_STRICT: bool = False
     SUPERVISOR_AUDIT_ARGS_PREVIEW_CHARS: int = Field(default=200, ge=0, le=5000)
+    # Competition pattern: the estimate step runs a conservative and an aggressive
+    # estimator in parallel plus a synthesizer that returns a range. Off by default.
+    SUPERVISOR_COMPETITION_ENABLED: bool = False
+    # Confidence penalty = SUPERVISOR_DIVERGENCE_PENALTY * divergence ratio (capped at 1).
+    SUPERVISOR_DIVERGENCE_PENALTY: float = Field(default=0.4, ge=0.0, le=1.0)
+    # Sandboxed persistence: queue an irreversible save_estimate after validation (which
+    # forces the human gate to pause) and run persistence_agent under guard_action.
+    SUPERVISOR_PERSISTENCE_ENABLED: bool = False
     # Logfire service name for the traces. LOGFIRE_TOKEN (write token) can live in
     # .env or the process environment; without it spans run but nothing is
     # exported, so observability never breaks startup.

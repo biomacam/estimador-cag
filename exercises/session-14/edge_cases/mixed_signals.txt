@@ -1,0 +1,13 @@
+Discovery meeting — Project "Customs Bridge"
+
+Client: a customs authority. Consultant: estimation team.
+
+The authority needs a backend API for declarations, which they describe as "just a
+form" but which must process four hundred thousand events per second, pass a security
+certification and support six languages. They also need a bridge to a COBOL mainframe
+whose protocol nobody currently maintains, and a biometric login screen with a custom
+hardware driver and an HSM.
+
+Our historical declaration APIs were small. There is no precedent for the mainframe
+bridge or the biometric driver. Scope, volumes and the release date are all disputed
+between the business and the security team.

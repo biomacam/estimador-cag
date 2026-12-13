@@ -1,0 +1,12 @@
+Discovery meeting — Project "Harvest Ledger"
+
+Client: an agricultural cooperative. Consultant: estimation team.
+
+The cooperative wants a backend API for member deliveries and a web app where members
+check their settlements. Both pieces look like work the team has shipped before.
+
+However, almost every detail is still open. The board has not decided whether the
+settlement rules follow last year's model or a new one under negotiation, nobody can say
+how many members will use the app, and the payment provider may change before launch.
+The operations manager said "it should be simple" but could not describe a single
+settlement calculation end to end. The client asks for a firm number anyway.

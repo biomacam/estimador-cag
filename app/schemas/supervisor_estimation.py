@@ -52,3 +52,17 @@ class SupervisorEstimateResponse(BaseModel):
     routing_history: list[dict] = Field(default_factory=list)
     agent_contributions: list[dict] = Field(default_factory=list)
     privilege_violations: list[dict] = Field(default_factory=list)
+    proposals: list[dict] = Field(
+        default_factory=list,
+        description="Conservative and aggressive proposals (competition mode only).",
+    )
+    divergence: dict | None = Field(
+        default=None, description="Arithmetic spread between the competing totals."
+    )
+    synthesis: dict | None = Field(
+        default=None, description="Synthesized range, driving assumptions, open questions."
+    )
+    saved: dict | None = Field(
+        default=None,
+        description="Outcome of the guarded save_estimate (sandboxed mode only).",
+    )

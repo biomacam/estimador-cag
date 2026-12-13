@@ -104,7 +104,11 @@ async def lifespan(app: FastAPI):
             try:
                 from app.graph.supervisor.build import build_supervisor_graph
 
-                app.state.supervisor_graph = build_supervisor_graph(checkpointer)
+                app.state.supervisor_graph = build_supervisor_graph(
+                    checkpointer,
+                    competitive=settings.SUPERVISOR_COMPETITION_ENABLED,
+                    sandboxed=settings.SUPERVISOR_PERSISTENCE_ENABLED,
+                )
                 log.info("supervisor_graph_ready")
             except Exception as exc:  # noqa: BLE001 — each graph is optional.
                 log.error(

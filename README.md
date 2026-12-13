@@ -306,11 +306,21 @@ Configura `SUPERVISOR_ROUTER_MODEL` (por defecto `gpt-4o-mini`) y
 `SUPERVISOR_MAX_STEPS` (por defecto `8`). Los umbrales se controlan mediante
 `SUPERVISOR_CONFIDENCE_THRESHOLD` y `SUPERVISOR_MIN_GROUNDED_RATIO`; las allowlists
 por worker se auditan antes del despacho y `SUPERVISOR_PRIVILEGE_STRICT=true` hace
-que una violación detenga la ejecución. El grafo comparte el checkpointer Postgres,
+que una violación detenga la ejecución. Con `SUPERVISOR_COMPETITION_ENABLED=true`
+el paso de estimación ejecuta además un estimador conservador y otro agresivo en
+paralelo más un sintetizador que devuelve un rango (nunca una media); la divergencia
+entre ambos penaliza la confianza (`SUPERVISOR_DIVERGENCE_PENALTY`) y puede activar
+la revisión humana. Con `SUPERVISOR_PERSISTENCE_ENABLED=true` se añade un
+`persistence_agent`, único con permiso de escritura (`save_estimate`, irreversible),
+que actúa tras el gate: cada intento pasa por `guard_action` (permiso, argumentos,
+mismo `estimation_id` que la ejecución y aprobación humana) y queda auditado aunque
+se deniegue o aplace. El grafo comparte el checkpointer Postgres,
 con ids `s14:<estimation_id>` para mantener separados sus estados del endpoint
 `/graph`. La guía, el runner reproducible y las pruebas están en
 [exercises/session-14/README.md](./exercises/session-14/README.md) y
-`tests/test_supervisor_graph.py` / `tests/test_estimate_supervisor.py`.
+`tests/test_supervisor_graph.py` / `tests/test_estimate_supervisor.py`; los casos
+edge del flujo HITL están en `exercises/session-14/edge_cases/` y
+`tests/test_supervisor_hitl_edge_cases.py`.
 
 ## Sesión 08 — Indexación vectorial y operación
 
