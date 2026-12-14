@@ -1,91 +1,170 @@
-# Docker Compose configuration for local development.
-# For production, remove the bind mount and the --reload flag.
-
-# Rails client (http://localhost:3000); calls this API at http://estimator:8000.
-include:
-  - estimator-web/docker-compose.yml
+# =============================================================================
+# estimador-cag - full system orchestration
+# =============================================================================
+# One command brings the whole system up:
+#
+#     cp .env.example .env      # fill in OPENAI_API_KEY and change every `change-me`
+#     docker compose up --build
+#
+# Topology and security boundary:
+#
+#     host :3000
+#        |
+#        v
+#   business-backend ------> ai-service ------> vector-db   (pgvector)
+#     (Rails)         net      (FastAPI)  net       |
+#        |          internal               +-----> redis    (CAG caches)
+#        v
+#     postgres  (relational)
+#
+# **business-backend is the ONLY service with `ports:`.** The AI service and the
+# databases publish nothing to the host: they are reachable only by service name
+# inside the compose network, and the AI service also demands X-Service-Token on
+# everything except /health. To debug against port 8000 (or the databases) from
+# the host, use the development override, which also bind-mounts the source for
+# hot reload and adds the Streamlit client:
+#
+#     docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# Service names match the folders/roles: business-backend (Rails), ai-service
+# (FastAPI), postgres (relational DB of Rails), vector-db (pgvector DB of the AI
+# service) and redis (CAG caches).
 
 services:
-  estimator:
-    build: .
-    container_name: estimator
+  # ---------------------------------------------------------------------------
+  # Business backend (Rails) - the only public entry point
+  # ---------------------------------------------------------------------------
+  business-backend:
+    build: ./business-backend
     ports:
-      - "8000:8000"
+      - "3000:3000"
 
-    # Load environment variables (API keys, config) from the local .env file.
+    # Deliberately NO `env_file: .env` here: the root .env carries DATABASE_URL
+    # (SQLAlchemy syntax, pointing at the vector DB) and Rails would pick it up.
+    # Everything Rails needs is passed explicitly, from the same root .env via
+    # interpolation.
+    #
+    # The database is configured with discrete DATABASE_* variables instead of a
+    # single DATABASE_URL on purpose: Rails applies DATABASE_URL to EVERY
+    # environment, so `RAILS_ENV=test bin/rails test` would run against (and
+    # purge) the development database.
+    environment:
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_USER: ${POSTGRES_USER:-postgres}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DATABASE_NAME: ${POSTGRES_DB:-estimator_web_development}
+      RAILS_ENV: development
+      # The AI service is resolved by SERVICE NAME, never localhost: inside a
+      # container, localhost is that same container.
+      ESTIMATOR_API_BASE_URL: http://ai-service:8000
+      # Calls with long transcriptions take 1-2 min.
+      ESTIMATOR_AI_TIMEOUT: "180"
+      # Credentials the AI service expects: X-Service-Token on every call and
+      # X-API-Key for the RAG endpoints. The token is REQUIRED: without it the
+      # AI service would accept any caller on the network, so compose refuses to
+      # start instead of silently running with the check disabled.
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?AI_SERVICE_TOKEN is required - copy .env.example to .env and set it (openssl rand -hex 32)}
+      ESTIMATE_API_KEY: ${ESTIMATE_API_KEY:-}
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/up"]
+      interval: 30s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # AI service (FastAPI) - NO `ports:` ON PURPOSE
+  # ---------------------------------------------------------------------------
+  # Do not add `ports:` here. Port 8000 not being published is exactly the
+  # property to check: the AI service is reachable only from inside the network
+  # (and, even there, only with the service token).
+  ai-service:
+    build: ./ai-service
+
     env_file:
       - .env
 
-    # Override service URLs for the in-network services. The .env values are
-    # meant for running uvicorn outside Docker.
     environment:
+      # Override whatever the .env carries: those values are meant for running
+      # uvicorn on the host, not inside the compose network.
       REDIS_URL: redis://redis:6379
-      DATABASE_URL: postgresql+psycopg://estimator:estimator@postgres:5432/estimator
-      ESTIMATOR_API_BASE_URL: http://estimator:8000
+      DATABASE_URL: postgresql+psycopg://${VECTOR_DB_USER:-estimator}:${VECTOR_DB_PASSWORD:-estimator}@vector-db:5432/${VECTOR_DB_NAME:-estimator}
+      ESTIMATOR_API_BASE_URL: http://ai-service:8000
+      # The same secret Rails sends in X-Service-Token; the service rejects every
+      # route except /health and /docs without it.
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?AI_SERVICE_TOKEN is required - copy .env.example to .env and set it (openssl rand -hex 32)}
+
+    volumes:
+      # Cross-encoder weights (~450MB) survive container recreation.
+      - hf_cache:/home/appuser/.cache/huggingface
 
     depends_on:
       redis:
         condition: service_healthy
-      postgres:
+      vector-db:
         condition: service_healthy
 
-    # Bind-mount app/, data/ and alembic/ so code, ingest sources and new
-    # migrations are reflected without rebuilding the image.
-    volumes:
-      - ./app:/app/app
-      - ./data:/app/data
-      - ./scripts:/app/scripts
-      # Sample transcripts and stubs used by scripts/run_graph_s13.py.
-      - ./exercises:/app/exercises
-      - ./alembic:/app/alembic
-      - ./alembic.ini:/app/alembic.ini
-      # Cross-encoder weights (~450MB) survive container recreation.
-      - hf_cache:/home/appuser/.cache/huggingface
-
-    # Apply pending migrations, then run uvicorn with auto-reload.
-    # Remove --reload for production deployments.
-    command: >
-      sh -c "alembic upgrade head &&
-             uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
-
-    restart: unless-stopped
-
-    # Health check using Python's stdlib (curl is not available in slim images).
+    # curl is not available in slim images; use the Python stdlib.
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
       timeout: 5s
-      start_period: 30s
+      start_period: 40s
       retries: 3
 
-  redis:
-    # Redis Stack bundles RediSearch, required by the redisvl semantic cache.
-    # Vanilla redis:7-alpine does NOT ship this module.
-    image: redis/redis-stack:7.4.0-v0
-    container_name: estimator-redis
-    ports:
-      - "6379:6379"
-      - "8001:8001"  # RedisInsight UI
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
     restart: unless-stopped
 
+  # ---------------------------------------------------------------------------
+  # Relational database - datastore of the business backend
+  # ---------------------------------------------------------------------------
   postgres:
-    # pgvector image; the 0002 migration activates the extension.
-    image: pgvector/pgvector:pg16
-    container_name: estimator-postgres
+    image: postgres:16-alpine
+
     environment:
-      POSTGRES_USER: estimator
-      POSTGRES_PASSWORD: estimator
-      POSTGRES_DB: estimator
-    # Session 8: tuning for HNSW index builds (parallel builds use shared
-    # memory, hence shm_size). Conservative dev values; in production they
-    # scale with host RAM.
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      # The development DB is created on first boot; Rails' db:prepare (run by
+      # the entrypoint) creates the test DB.
+      POSTGRES_DB: ${POSTGRES_DB:-estimator_web_development}
+
+    volumes:
+      - web_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Vector database (pgvector) - datastore of the AI service
+  # ---------------------------------------------------------------------------
+  # pgvector is a PostgreSQL extension, so embeddings live in a `vector` column
+  # next to the normal data: no separate Qdrant/Chroma needed. `postgres` and
+  # `vector-db` are two DIFFERENT instances on purpose: each service owns its
+  # data and neither reads the other's database.
+  vector-db:
+    image: pgvector/pgvector:pg16
+
+    environment:
+      POSTGRES_USER: ${VECTOR_DB_USER:-estimator}
+      POSTGRES_PASSWORD: ${VECTOR_DB_PASSWORD:-estimator}
+      POSTGRES_DB: ${VECTOR_DB_NAME:-estimator}
+
+    # Tuning for HNSW index builds. Parallel builds use shared memory, hence
+    # shm_size. Conservative values for a laptop; in production they scale with RAM.
     shm_size: 1gb
     command: >
       postgres
@@ -94,52 +173,44 @@ services:
       -c work_mem=64MB
       -c maintenance_work_mem=512MB
       -c max_parallel_maintenance_workers=2
-    ports:
-      - "5432:5432"
+
     volumes:
+      # The volume key stays `estimator_postgres_data` although the service is
+      # now called vector-db: renaming it would create an EMPTY volume and the
+      # ingested corpus (embeddings already paid for) would be lost.
       - estimator_postgres_data:/var/lib/postgresql/data
+
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "estimator", "-d", "estimator"]
-      interval: 5s
+      test: ["CMD-SHELL", "pg_isready -U ${VECTOR_DB_USER:-estimator} -d ${VECTOR_DB_NAME:-estimator}"]
+      interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 5
+
     restart: unless-stopped
 
-  streamlit:
-    build: .
-    container_name: estimator-streamlit
-    ports:
-      - "8501:8501"
+  # ---------------------------------------------------------------------------
+  # Redis Stack - CAG caches (exact + semantic) and idempotency
+  # ---------------------------------------------------------------------------
+  # Redis Stack, not plain redis: the semantic cache uses RediSearch for vector
+  # queries and `redis:7-alpine` does not ship that module.
+  redis:
+    image: redis/redis-stack:7.4.0-v0
 
-    env_file:
-      - .env
-
-    # Reach the estimator over the compose network, not localhost (the .env
-    # default is meant for running streamlit_app.py outside Docker).
-    environment:
-      ESTIMATOR_API_BASE_URL: http://estimator:8000
-
-    depends_on:
-      estimator:
-        condition: service_healthy
-
-    # Bind-mount the client script so edits are reflected without rebuilding,
-    # same hot-reload pattern used for the estimator's ./app mount above.
     volumes:
-      - ./streamlit_app.py:/app/streamlit_app.py
-
-    command: streamlit run streamlit_app.py --server.address 0.0.0.0 --server.port 8501
-
-    restart: unless-stopped
+      - redis_data:/data
 
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')"]
-      interval: 30s
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
       timeout: 5s
-      start_period: 10s
       retries: 3
 
+    restart: unless-stopped
+
 volumes:
-  redis_data:
+  # Volume keys keep their pre-existing names so no data is lost (the ingested
+  # corpus in pgvector, above all).
+  web_postgres_data:
   estimator_postgres_data:
+  redis_data:
   hf_cache:

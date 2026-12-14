@@ -1,0 +1,12 @@
+Discovery meeting — Project "Pendulum"
+
+Client: a quantum metrology laboratory. Consultant: estimation team.
+
+The lab wants to control a cryogenic interferometer from a new orchestration service,
+stream raw sensor data through a custom low-latency driver for their in-house
+acquisition board, and calibrate the instrument automatically with a vendor-specific
+optimisation library that has no public documentation.
+
+None of these components resemble anything in our project history: there is no
+previous driver work for this board, no prior integration with the vendor library and
+no comparable orchestration service. The lab expects a delivery estimate this month.
