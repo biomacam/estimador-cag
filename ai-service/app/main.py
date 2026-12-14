@@ -25,6 +25,7 @@ from app.routers.rag_estimate import router as rag_estimate_router
 from app.routers.rag_estimate_agent import router as rag_estimate_agent_router
 from app.routers.rag_estimate_stages import router as rag_estimate_stages_router
 from app.routers.rag_retrieval import router as rag_retrieval_router
+from app.service_token import service_token_middleware
 from app.services.llm_service import LLM_PROVIDER_ERROR_MESSAGE, LLMServiceError
 from app.services.llm_wrapper import LLMConfigurationError
 
@@ -60,6 +61,10 @@ async def lifespan(app: FastAPI):
     configure_logging()
     log = structlog.get_logger()
     settings = get_settings()
+    if not settings.AI_SERVICE_TOKEN:
+        # The AI service then accepts any caller that can reach it: fine on a
+        # laptop, a misconfiguration anywhere else (compose requires the token).
+        log.warning("service_token_disabled", hint="set AI_SERVICE_TOKEN to require X-Service-Token")
     # A broken catalog is a deploy-time problem: log it at startup, but keep /health reachable.
     try:
         from app.dependencies import get_catalog
@@ -152,6 +157,17 @@ configure_logfire(app)
 # The @limiter decorators read ``app.state.limiter``; breaches become a JSON 429.
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
+
+# Shared-secret gate in front of the whole application. Starlette runs middleware
+# in REVERSE registration order, so registering the token check before
+# request_id_middleware below yields
+#
+#     request_id  ->  service_token  ->  routers
+#
+# a correlation id is bound before a rejection is logged, and the 401
+# short-circuits before any router or dependency runs. No-op while
+# AI_SERVICE_TOKEN is unset (tests, local uvicorn); see app/service_token.py.
+app.middleware("http")(service_token_middleware)
 
 
 @app.middleware("http")

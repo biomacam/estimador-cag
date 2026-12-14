@@ -12,7 +12,7 @@ It runs the exact SELECT of the ``/search`` endpoint (``cosine_search_statement`
 
 Usage::
 
-    docker compose run --rm estimator python scripts/measure_baseline_s08.py
+    docker compose run --rm ai-service python scripts/measure_baseline_s08.py
 
 At the end it prints the first query's embedding as a pgvector literal — paste
 it into ``scripts/sql_s08/02_test_antipatron.sql`` for the psql demos.

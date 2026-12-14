@@ -6,12 +6,12 @@
 -- Cómo ejecutarlo: psql corre en el contenedor de Postgres, que NO tiene
 -- este archivo montado. Desde la raíz del repo:
 --
---   docker compose exec -T postgres psql -U estimator -d estimator \
+--   docker compose exec -T vector-db psql -U estimator -d estimator \
 --     < scripts/sql_s08/01_create_hnsw.sql
 --
 -- o abrir psql interactivo y pegar los bloques uno a uno:
 --
---   docker compose exec postgres psql -U estimator -d estimator
+--   docker compose exec vector-db psql -U estimator -d estimator
 
 -- Estado actual: NO debería haber índice vectorial todavía.
 -- Solo veréis los índices relacionales de la migración (B-tree + GIN).

@@ -11,6 +11,10 @@ from dotenv import load_dotenv
 load_dotenv()
 API_BASE_URL = os.getenv("ESTIMATOR_API_BASE_URL", "http://localhost:8000")
 SESSIONS_ENDPOINT = f"{API_BASE_URL.rstrip('/')}/sessions"
+# The AI service guards every route with X-Service-Token when AI_SERVICE_TOKEN is set.
+SERVICE_HEADERS = (
+    {"X-Service-Token": os.environ["AI_SERVICE_TOKEN"]} if os.getenv("AI_SERVICE_TOKEN") else {}
+)
 
 # Same bound as the endpoint's transcript field.
 MIN_TRANSCRIPT_CHARS = 20
@@ -19,7 +23,7 @@ MIN_TRANSCRIPT_CHARS = 20
 def create_session() -> str | None:
     """POST /sessions; shows the error and returns None when it fails."""
     try:
-        response = httpx.post(SESSIONS_ENDPOINT, timeout=10.0)
+        response = httpx.post(SESSIONS_ENDPOINT, headers=SERVICE_HEADERS, timeout=10.0)
         response.raise_for_status()
     except httpx.HTTPError as exc:
         st.error(f"Could not create a session at `{SESSIONS_ENDPOINT}`: {exc}")
@@ -58,7 +62,7 @@ def render_session_panel(session_id: str) -> None:
     st.header("Session")
     st.code(session_id, language="text")
     try:
-        response = httpx.get(f"{SESSIONS_ENDPOINT}/{session_id}", timeout=5.0)
+        response = httpx.get(f"{SESSIONS_ENDPOINT}/{session_id}", headers=SERVICE_HEADERS, timeout=5.0)
         response.raise_for_status()
         info = response.json()
     except httpx.HTTPError:
@@ -146,6 +150,7 @@ elif submitted:
                 ESTIMATE_ENDPOINT,
                 data=form_data,
                 files=files or None,
+                headers=SERVICE_HEADERS,
                 timeout=httpx.Timeout(180.0, connect=10.0),
             )
         except httpx.HTTPError as exc:

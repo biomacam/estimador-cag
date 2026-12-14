@@ -21,7 +21,7 @@ Requires the HNSW index (``scripts/sql_s08/01_create_hnsw.sql``).
 
 Usage::
 
-    docker compose run --rm estimator python scripts/sweep_ef_search_s08.py
+    docker compose run --rm ai-service python scripts/sweep_ef_search_s08.py
 """
 
 from __future__ import annotations

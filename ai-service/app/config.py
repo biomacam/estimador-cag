@@ -9,9 +9,13 @@ from app.sessions import MAX_TURNS
 
 
 class Settings(BaseSettings):
-    """Application settings loaded from environment variables and .env file."""
+    """Application settings loaded from environment variables and .env file.
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    ``../.env`` is the repo-root file shared with docker compose; a local
+    ``.env`` inside ``ai-service/`` (if any) overrides it.
+    """
+
+    model_config = SettingsConfigDict(env_file=("../.env", ".env"), env_file_encoding="utf-8", extra="ignore")
 
     OPENAI_API_KEY: str | None = None
     ANTHROPIC_API_KEY: str | None = None
@@ -165,6 +169,17 @@ class Settings(BaseSettings):
     # Sandboxed persistence: queue an irreversible save_estimate after validation (which
     # forces the human gate to pause) and run persistence_agent under guard_action.
     SUPERVISOR_PERSISTENCE_ENABLED: bool = False
+    # Shared secret for service-to-service calls (business backend -> AI service),
+    # carried in the ``X-Service-Token`` header and checked by the middleware in
+    # ``app/service_token.py`` on every route except /health and the docs. It is the
+    # OUTER layer ("may you talk to me at all?"); RETRIEVAL_API_KEY / ESTIMATE_API_KEY
+    # stay the inner one ("which endpoints may you use?").
+    #
+    # Empty/None deliberately DISABLES the check, unlike those keys (where an unset
+    # key means 401 on everything): this knob sits in front of the whole app, so
+    # defaulting it to "on" would break every test and every local uvicorn.
+    # Deployments set it; local development and the test suite leave it blank.
+    AI_SERVICE_TOKEN: str | None = None
     # Logfire service name for the traces. LOGFIRE_TOKEN (write token) can live in
     # .env or the process environment; without it spans run but nothing is
     # exported, so observability never breaks startup.

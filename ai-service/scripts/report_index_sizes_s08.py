@@ -7,7 +7,7 @@ reindex). Sources: ``pg_stat_user_indexes`` (usage), ``pg_relation_size``
 
 Usage::
 
-    docker compose run --rm estimator python scripts/report_index_sizes_s08.py
+    docker compose run --rm ai-service python scripts/report_index_sizes_s08.py
 """
 
 from __future__ import annotations

@@ -1,16 +1,16 @@
-# ARCHITECTURE — estimator-web
+# ARCHITECTURE — business-backend
 
 El cliente Rails es el espejo del otro lado del cable del `estimator` (FastAPI).
 Donde el servicio se organiza por **arquitecturas IA que componen** (CAG / RAG /
 Agentic / conversation) sobre una **foundation** sin opinión, el cliente se
 organiza por **los mismos contextos**, con una foundation que es *lo único que
-habla HTTP con el servicio*. El servicio es `estimador-cag` (raíz del proyecto,
-`../app/`), que no expone `/api/v1/config/models`: este cliente no incluye Ajustes.
+habla HTTP con el servicio*. El servicio es `estimador-cag` (`../ai-service/`,
+código en `../ai-service/app/`), que no expone `/api/v1/config/models`: este cliente no incluye Ajustes.
 
 ## Mapa de capas
 
 ```
-estimator (Python)                       estimator-web (Rails)
+estimator (Python)                       business-backend (Rails)
 ─────────────────────────                ─────────────────────────────────────────
 foundation/ (llm, guardrails…)     ←→    app/services/estimator_ai/   (clients HTTP + corpus)
 domain/schemas + generation/<x>/schemas  app/models/<contexto>/        (POROs from_hash, espejo 1:1 Pydantic)

@@ -28,6 +28,7 @@ from typing import Any, Literal
 import httpx
 
 from app.schemas.estimation import OUT_OF_SCOPE_PREFIX, EstimationResult
+from app.service_token import service_token_headers
 from evals.dataset import GoldenCase, load_dataset
 from evals.metrics import MetricResult, run_all_metrics
 
@@ -158,7 +159,7 @@ def _in_process_client() -> Iterator[httpx.Client]:
     eval_store = SessionStore()
     app.dependency_overrides[get_session_store] = lambda: eval_store
     try:
-        with TestClient(app) as client:
+        with TestClient(app, headers=service_token_headers()) as client:
             yield client
     finally:
         app.dependency_overrides.pop(get_session_store, None)
@@ -175,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
     cases = load_dataset()[: args.limit]
 
     if args.http:
-        with httpx.Client(base_url=args.http, timeout=180.0) as client:
+        with httpx.Client(base_url=args.http, timeout=180.0, headers=service_token_headers()) as client:
             report = run_cases(client, cases, args.mode)
     else:
         with _in_process_client() as client:

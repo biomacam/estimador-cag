@@ -22,13 +22,13 @@ Two steps, exactly as the exercise statement asks:
 
 Prerequisites, from the repo root (see arquitectura-actual.md, "Trace anotado de una transcripción")::
 
-    docker compose up -d --build estimator        # also starts postgres + redis
-    docker compose run --rm -e ESTIMATOR_BASE_URL=http://estimator:8000 estimator python scripts/query_examples.py
+    docker compose up -d --build ai-service       # also starts vector-db + redis
+    docker compose run --rm -e ESTIMATOR_BASE_URL=http://ai-service:8000 ai-service python scripts/query_examples.py
 
 Option A — inside the estimator container (reuses OPENAI_API_KEY from .env; the image ships
 httpx and openai)::
 
-    docker compose run --rm -v "${PWD}/examples:/app/examples:ro" -e ESTIMATOR_BASE_URL=http://estimator:8000 estimator python examples/trace_s09.py examples/transcripts/02_ambiguous.txt
+    docker compose run --rm -v "${PWD}/examples:/app/examples:ro" -e ESTIMATOR_BASE_URL=http://ai-service:8000 ai-service python examples/trace_s09.py examples/transcripts/02_ambiguous.txt
 
 Option B — standalone on the host (uv resolves the inline deps, no project venv needed)::
 
@@ -80,7 +80,10 @@ def print_vector_stats(transcript_path: Path, vector: list[float]) -> None:
 
 
 def search(text: str) -> dict:
-    with httpx.Client(timeout=120.0) as client:
+    # The AI service guards every route with X-Service-Token when AI_SERVICE_TOKEN is set.
+    token = os.environ.get("AI_SERVICE_TOKEN")
+    headers = {"X-Service-Token": token} if token else {}
+    with httpx.Client(timeout=120.0, headers=headers) as client:
         response = client.post(f"{base_url()}/search", json={"query": text, "k": TOP_K})
         response.raise_for_status()
         return response.json()

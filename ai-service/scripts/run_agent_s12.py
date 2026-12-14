@@ -11,7 +11,7 @@ Cost discipline (from the statement): debug the LOOP MECHANICS cheaply first wit
 the real run on the complex transcript.
 
     # 1) cheap loop debugging (real retrieval, needs the stack up + task corpus)
-    docker compose exec estimator python scripts/run_agent_s12.py \\
+    docker compose exec ai-service python scripts/run_agent_s12.py \\
         exercises/session-12/sample_transcript_simple.txt --model gpt-5-mini --effort minimal
 
     # 2) offline loop debugging with the student stub (NO database needed)
@@ -19,7 +19,7 @@ the real run on the complex transcript.
         exercises/session-12/sample_transcript_simple.txt --model gpt-5-mini --stub
 
     # 3) the real deliverable run
-    docker compose exec estimator python scripts/run_agent_s12.py \\
+    docker compose exec ai-service python scripts/run_agent_s12.py \\
         exercises/session-12/sample_transcript_complex.txt --model gpt-5 --effort medium \\
         --out exercises/session-12/example_trace_complex.txt
 

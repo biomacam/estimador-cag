@@ -15,10 +15,10 @@ duplicates.
 Usage::
 
     # generate data/task_corpus.json only (review before ingesting)
-    docker compose run --rm estimator python scripts/build_task_corpus.py --generate-only
+    docker compose run --rm ai-service python scripts/build_task_corpus.py --generate-only
 
     # generate + ingest into pgvector (needs OPENAI_API_KEY for embeddings)
-    docker compose run --rm estimator python scripts/build_task_corpus.py --ingest
+    docker compose run --rm ai-service python scripts/build_task_corpus.py --ingest
 
     # from the host with the API on localhost:8000
     uv run python scripts/build_task_corpus.py --ingest
@@ -43,7 +43,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_PATH = ROOT / "data" / "task_corpus.json"
 DOCUMENT_TYPE = "historical_task_breakdown"
 CHUNK_TYPE = "historical_task"
-CANDIDATE_BASE_URLS = ("http://localhost:8000", "http://estimator:8000")
+CANDIDATE_BASE_URLS = ("http://localhost:8000", "http://ai-service:8000")
 DEFAULT_SEED = 90
 DEFAULT_COUNT = 12
 
@@ -286,7 +286,10 @@ def _resolve_base_url(client: httpx.Client) -> str:
 
 def ingest_corpus(corpus: list[dict], base_url: str | None = None) -> None:
     """One document per project; 409 means already ingested (idempotent)."""
-    with httpx.Client(timeout=120.0) as client:
+    # The AI service guards every route with X-Service-Token when AI_SERVICE_TOKEN is set.
+    token = os.environ.get("AI_SERVICE_TOKEN")
+    headers = {"X-Service-Token": token} if token else {}
+    with httpx.Client(timeout=120.0, headers=headers) as client:
         base_url = base_url or _resolve_base_url(client)
         created, skipped = 0, 0
         for project in corpus:

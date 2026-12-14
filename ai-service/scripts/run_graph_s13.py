@@ -22,7 +22,7 @@ estimate → status).
 Examples::
 
     uv run python scripts/run_graph_s13.py --memory --stub
-    docker compose exec estimator python scripts/run_graph_s13.py --out run.txt
+    docker compose exec ai-service python scripts/run_graph_s13.py --out run.txt
 """
 
 from __future__ import annotations

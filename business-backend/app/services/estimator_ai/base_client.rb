@@ -16,8 +16,17 @@ module EstimatorAi
   GuardrailViolation = Class.new(Error)
   SessionNotFound    = Class.new(Error)
   ServerError        = Class.new(Error)
+  # The AI service rejected our credentials: either the shared X-Service-Token or
+  # an X-API-Key. Almost always a configuration mismatch between the two services
+  # rather than a runtime failure, so it gets its own class instead of being
+  # lumped into ServerError.
+  Unauthorized       = Class.new(Error)
 
   GUARDRAIL_REASONS = %w[moderation prompt_injection pii].freeze
+
+  # Header carrying the shared service token. Sent on every request; the AI
+  # service enforces it as middleware for the whole app.
+  SERVICE_TOKEN_HEADER = "X-Service-Token".freeze
 
   class BaseClient
     def initialize(base_url: Rails.application.config.estimator_ai.base_url,
@@ -25,11 +34,24 @@ module EstimatorAi
                    default_headers: {})
       @base_url = base_url
       @timeout  = timeout
-      # Empty by default, so clients without authentication keep the same requests.
-      @default_headers = default_headers
+      # Headers applied to every request of this client. The service token is
+      # merged in for ALL clients (the AI service checks it app-wide), while a
+      # subclass may add its own, e.g. EstimateKeyClient's X-API-Key for the RAG
+      # routers. Subclass headers win on conflict.
+      @default_headers = service_token_header.merge(default_headers)
     end
 
     private
+
+    # Blank token -> no header. That is the normal state when the AI service runs
+    # locally with the check disabled, and sending an empty header would be
+    # indistinguishable from sending a wrong one.
+    def service_token_header
+      token = Rails.application.config.estimator_ai.service_token
+      return {} if token.blank?
+
+      { SERVICE_TOKEN_HEADER => token }
+    end
 
     def json_conn
       @json_conn ||= Faraday.new(url: @base_url) do |f|
@@ -46,6 +68,9 @@ module EstimatorAi
         f.request  :multipart
         f.request  :url_encoded
         f.response :json
+        # Multipart requests must carry the same default headers, otherwise they
+        # go out without the service token and the AI service answers 401.
+        f.headers.update(@default_headers)
         f.options.timeout = @timeout
         f.adapter Faraday.default_adapter
       end
@@ -64,6 +89,17 @@ module EstimatorAi
         else
           raise InvalidRequest, detail.to_s
         end
+      when 401
+        # Before this branch a 401 fell through to the catch-all and surfaced as
+        # "unexpected status 401", which said nothing about the real cause. The
+        # message names both possibilities because the two auth layers are
+        # independent and either can be the culprit.
+        detail = extract_detail(response.body)
+        reason = detail.is_a?(Hash) ? detail["reason"] : nil
+        raise Unauthorized,
+              "AI service rejected our credentials (#{reason || 'unauthorized'}). " \
+              "Check that AI_SERVICE_TOKEN matches on both services, and that " \
+              "ESTIMATE_API_KEY is set for the RAG endpoints."
       when 404
         raise SessionNotFound, extract_detail(response.body).to_s
       when 415, 422

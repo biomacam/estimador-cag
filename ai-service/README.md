@@ -1,58 +1,12 @@
-# Estimador CAG
+# ai-service — Servicio IA (FastAPI)
 
-## Arrancar con Docker Compose
+Servicio FastAPI de `estimador-cag`: estimación, ingesta, embeddings, recuperación (RAG), agente, grafo LangGraph y supervisor. Es autocontenido: código (`app/`), migraciones (`alembic/`), datos de ejemplo (`data/`), scripts, tests, dependencias (`pyproject.toml` + `uv.lock`) y `Dockerfile` viven en esta carpeta.
 
-Requisitos: Docker Desktop con Docker Compose y una API key de OpenAI o Anthropic.
+Para arrancar todo el sistema con Docker Compose (servicio IA + Rails + bases de datos), consulta el [README de la raíz](../README.md). Los comandos de este documento (`uv run ...`, `scripts/...`, `evals/...`, `tests/...`) se ejecutan **desde `ai-service/`**, salvo los `docker compose ...`, que se lanzan desde la raíz del repo.
 
-Desde la carpeta del proyecto, crea `.env` si todavía no existe y añade la clave del proveedor:
+Configuración: `app/config.py` lee `../.env` (el `.env` de la raíz, el mismo que usa Docker Compose) y, si existe, un `ai-service/.env` que lo sobrescribe.
 
-```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-```
-
-Arranca los servicios desde la raíz del proyecto:
-
-```powershell
-docker compose up -d --build
-docker compose ps
-```
-
-El `docker-compose.yml` raíz incluye el cliente Rails (`estimator-web/docker-compose.yml`), así que Compose levanta seis servicios en la misma red:
-
-| Servicio | Qué es | Puerto host |
-|---|---|---|
-| `estimator` | API FastAPI; aplica las migraciones de Alembic al arrancar | 8000 |
-| `postgres` | PostgreSQL 16 + pgvector del servicio IA | 5432 |
-| `redis` | Redis Stack (caches; RedisInsight en 8001) | 6379, 8001 |
-| `streamlit` | Cliente Streamlit | 8501 |
-| `estimator-web` | Cliente Rails 8; llama a la API en `http://estimator:8000` | 3000 |
-| `web-postgres` | PostgreSQL 16 de Rails | 5433 |
-
-- Cliente Rails: http://localhost:3000 (healthcheck en `/up`)
-- Streamlit: http://localhost:8501
-- API y Swagger: http://localhost:8000/docs
-
-El primer build de `estimator-web` compila gemas nativas y puede tardar varios minutos. Al arrancar, Rails ejecuta `db:prepare` sobre `web-postgres`. El `.env` de `estimator-web/` es opcional: el compose ya fija la URL de la API y la base de datos.
-
-Para levantar solo una parte, indica los servicios (Compose arranca también sus dependencias):
-
-```powershell
-docker compose up -d --build estimator              # solo el servicio IA (+ postgres y redis)
-docker compose up -d --build estimator estimator-web  # servicio IA + cliente Rails
-```
-
-Arranca siempre desde la raíz: lanzar `docker compose` desde `estimator-web/` crea otro proyecto Compose con volúmenes distintos y sin el servicio `estimator`.
-
-Para consultar PostgreSQL, los logs o ejecutar los tests de Rails:
-
-```powershell
-docker compose exec postgres psql -U estimator -d estimator -c "SELECT version();"
-docker compose exec web-postgres psql -U postgres estimator_web_development
-docker compose logs -f estimator estimator-web
-docker compose exec -e RAILS_ENV=test estimator-web bash -c "bin/rails db:prepare && bin/rails test"
-```
-
-Detén los servicios con `docker compose down`. Esto conserva los datos de los volúmenes de PostgreSQL.
+Autenticación entre servicios: si `AI_SERVICE_TOKEN` tiene valor, un middleware ([`app/service_token.py`](app/service_token.py)) exige la cabecera `X-Service-Token` en todas las rutas salvo `/health` y `/docs`. Es la capa exterior («¿eres un servicio autorizado?»); `RETRIEVAL_API_KEY` / `ESTIMATE_API_KEY` (`X-API-Key`) siguen siendo la interior («¿qué endpoints puedes usar?»), y tener el token no abre los routers con clave. Vacío desactiva la comprobación (tests y `uv run uvicorn` en local; el servicio lo avisa al arrancar con `service_token_disabled`), pero Docker Compose exige el token y no arranca sin él. Los scripts, `evals/` y `streamlit_app.py` envían el token automáticamente si está configurado.
 
 ## Esquema de persistencia
 
@@ -328,7 +282,7 @@ La migración deja `chunks` **sin índice vectorial** a propósito: el sequentia
 
 ### Scripts Python (`scripts/*_s08.py`)
 
-Se ejecutan con `docker compose run --rm estimator python scripts/<script>`. Reutilizan la configuración, la sesión async, el embedder y la misma query que `/search` (`cosine_search_statement`). `s08_common.py` es un módulo compartido.
+Se ejecutan con `docker compose run --rm ai-service python scripts/<script>`. Reutilizan la configuración, la sesión async, el embedder y la misma query que `/search` (`cosine_search_statement`). `s08_common.py` es un módulo compartido.
 
 | Script | Qué hace |
 |---|---|
@@ -342,9 +296,9 @@ Se ejecutan con `docker compose run --rm estimator python scripts/<script>`. Reu
 
 ```powershell
 # Archivo completo (desde la raíz del repo):
-Get-Content scripts/sql_s08/01_create_hnsw.sql | docker compose exec -T postgres psql -U estimator -d estimator
+Get-Content ai-service/scripts/sql_s08/01_create_hnsw.sql | docker compose exec -T vector-db psql -U estimator -d estimator
 # Interactivo (pegar bloques):
-docker compose exec postgres psql -U estimator -d estimator
+docker compose exec vector-db psql -U estimator -d estimator
 ```
 
 | Orden | Snippet | Qué hace |

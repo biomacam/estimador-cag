@@ -2,7 +2,7 @@
 
 El flujo de estimación pasa a ser un **grafo explícito de LangGraph** dentro del servicio IA. De
 puertas afuera no cambia nada: el endpoint recibe una transcripción y devuelve una estimación
-estructurada con su `status`. El backend de negocio (`estimator-web`) sigue llamando a
+estructurada con su `status`. El backend de negocio (`business-backend`) sigue llamando a
 `POST /api/v1/estimate` y no ve lo que hay debajo.
 
 ```
@@ -68,8 +68,8 @@ defecto del script).
 ```powershell
 # Ejecución completa: stack arriba y corpus de tareas ingerido
 docker compose up -d
-docker compose exec estimator python scripts/build_task_corpus.py --ingest
-docker compose exec estimator python scripts/run_graph_s13.py --out exercises/session-13/example_run_complex.txt
+docker compose exec ai-service python scripts/build_task_corpus.py --ingest
+docker compose exec ai-service python scripts/run_graph_s13.py --out exercises/session-13/example_run_complex.txt
 
 # Alternativa sin base de datos (MemorySaver + retrieval enlatado); necesita OPENAI_API_KEY
 uv run python scripts/run_graph_s13.py --memory --stub --out exercises/session-13/example_run_complex.txt

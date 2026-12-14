@@ -4,12 +4,13 @@
 Usage from the project root::
 
     docker compose up -d
-    docker compose run --rm estimator python scripts/query_examples.py
+    docker compose run --rm ai-service python scripts/query_examples.py
 
-Compose sets ESTIMATOR_API_BASE_URL=http://estimator:8000 for the one-off
+Compose sets ESTIMATOR_API_BASE_URL=http://ai-service:8000 for the one-off
 container so it calls the running API instead of its own localhost.
 
-Or run from the host with the API available at localhost:8000::
+Or run from the host with the API available at localhost:8000 (the strict compose
+does not publish it; add ``-f docker-compose.yml -f docker-compose.dev.yml``)::
 
     uv run python scripts/query_examples.py
 """
@@ -28,6 +29,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.config import get_settings  # noqa: E402
+from app.service_token import service_token_headers  # noqa: E402
 
 CORPUS_PATH = ROOT / "data" / "budgets_sample.json"
 TOP_K = 5
@@ -63,7 +65,7 @@ def resolve_base_url(client: httpx.Client) -> str:
         candidates = (explicit,)
     else:
         configured = get_settings().ESTIMATOR_API_BASE_URL
-        candidates = tuple(dict.fromkeys((configured, "http://localhost:8000", "http://estimator:8000")))
+        candidates = tuple(dict.fromkeys((configured, "http://localhost:8000", "http://ai-service:8000")))
 
     for base_url in candidates:
         try:
@@ -129,7 +131,7 @@ def run_queries(client: httpx.Client, base_url: str) -> None:
 
 
 def main() -> int:
-    with httpx.Client(timeout=120.0) as client:
+    with httpx.Client(timeout=120.0, headers=service_token_headers()) as client:
         base_url = resolve_base_url(client)
         print(f"Estimator API: {base_url}")
         ingest_corpus(client, base_url)

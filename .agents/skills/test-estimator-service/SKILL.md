@@ -17,7 +17,7 @@ description: 'Use when writing or running pytest tests for the estimator FastAPI
 - Dev dependencies (`pytest`, `pytest-asyncio`, `httpx`, `ruff`) live in the `dev` dependency group.
 
 ## Procedure
-1. Run the full suite from the `estimator/` directory:
+1. Run the full suite from the `ai-service/` directory:
    ```bash
    uv run pytest
    ```

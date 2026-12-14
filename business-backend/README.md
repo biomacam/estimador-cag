@@ -1,6 +1,6 @@
-# estimator-web
+# business-backend
 
-Rails 8 frontend + business backend for `estimador-cag`. Consumes the FastAPI service at the project root (`../app/`) for LLM estimations.
+Rails 8 frontend + business backend for `estimador-cag`. Consumes the FastAPI service in [`../ai-service/`](../ai-service/) (`../ai-service/app/`) for LLM estimations.
 
 Organized by **contexts mirroring the Master's modules** — `estimation` (S04, transactional), `conversation` (S05, multi-turn + ACB) and `rag` (S07, Chunking Lab) — over an `EstimatorAi` foundation that is the only layer talking HTTP to the service. Full rules and layer map in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
@@ -17,7 +17,7 @@ Organized by **contexts mirroring the Master's modules** — `estimation` (S04, 
 - **`/agents/profiles`** y **`/agents/graph_flow`** — perfiles del agente hecho a mano (modelo, esfuerzo, iteraciones, búsqueda, persona y avatar vía Active Storage) y mapa de solo lectura del grafo S13 de este servicio.
 - **`/ai_settings`** — **Ajustes**: modo de búsqueda (`vector`/`hybrid`) y reranking en caliente vía `/api/v1/config/retrieval`. Los modelos se fijan en el `.env` del servicio (no hay endpoint de modelos).
 
-Para usar el supervisor, el RAG Wizard y el Grafo, configura el mismo `ESTIMATE_API_KEY` no vacío en el servicio FastAPI (archivo `.env` de la raíz) y en Rails (`estimator-web/.env`). Para que el Grafo se pause en la revisión humana, activa además `GRAPH_HITL_ENABLED=true` en el `.env` de la raíz. Reinicia ambos servicios para cargarlo. No incluyas claves en Git. Después de actualizar el código ejecuta `docker compose exec estimator-web bin/rails db:migrate` desde la raíz.
+Para usar el supervisor, el RAG Wizard y el Grafo, configura el mismo `ESTIMATE_API_KEY` no vacío en el `.env` de la raíz: Docker Compose lo pasa tanto al servicio FastAPI como a Rails. Si el servicio IA tiene `AI_SERVICE_TOKEN`, Rails lo envía en `X-Service-Token` en cada petición (también desde la raíz). Para que el Grafo se pause en la revisión humana, activa además `GRAPH_HITL_ENABLED=true` en el `.env` de la raíz. Reinicia ambos servicios para cargarlo. No incluyas claves en Git. Después de actualizar el código ejecuta `docker compose exec business-backend bin/rails db:migrate` desde la raíz.
 
 ## Stack
 
@@ -29,23 +29,33 @@ Para usar el supervisor, el RAG Wizard y el Grafo, configura el mismo `ESTIMATE_
 
 ## Quick start (Docker, recommended)
 
-```bash
-cp .env.example .env
-docker compose up --build
-```
-
-App at http://localhost:3000. Healthcheck at `/up`.
-
-To run it together with the FastAPI estimator (shared network, Rails calls `http://estimator:8000`), launch from the `estimador-cag` root instead:
+This service has no compose file of its own: it is orchestrated from the `estimador-cag` root together with the FastAPI service (`ai-service`) and the databases. All variables (database credentials, `AI_SERVICE_TOKEN`, `ESTIMATE_API_KEY`) come from the root `.env`, created from the root `.env.example`:
 
 ```bash
 cd ..
+cp .env.example .env   # then fill in the LLM key and change every `change-me`
 docker compose up --build
 ```
 
-The Rails database service is `web-postgres` (host port **5433**), so it does not collide with the estimator's pgvector `postgres` (5432). Launching from the root and from this folder creates different Compose projects, so their named volumes are not shared.
+App at http://localhost:3000 (the only published port). Healthcheck at `/up`. Rails calls the AI service at `http://ai-service:8000`, resolved by service name inside the compose network; that service publishes no port to the host.
+
+The Rails database is the `postgres` service (internal; `localhost:5434` with the development override), separate from the AI service's pgvector `vector-db`.
 
 The first build compiles native gems (`bootsnap`, `nokogiri`, `pg`, `debug`) and may take several minutes; subsequent builds are cached unless `Gemfile.lock` changes.
+
+### Self-contained image
+
+The [`Dockerfile`](Dockerfile) bakes in the gems, the application source and the compiled Tailwind stylesheet, and runs as the non-root user `rails`, so the image works without the source tree next to it. Its `ENTRYPOINT` ([`bin/docker-entrypoint`](bin/docker-entrypoint)) removes a stale PID file and runs `bin/rails db:prepare` (skip with `RUN_MIGRATIONS=false`) before starting the server (`bin/rails server -b 0.0.0.0 -p 3000`).
+
+The root `docker-compose.yml` runs the image as built. For development, layer the override, which bind-mounts the source over `/rails` for hot reload, starts `bin/dev` (Puma + `tailwindcss:watch`) and runs as root because a non-root user cannot write to a bind mount coming from a Windows/macOS host:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+```
+
+The database is configured with discrete `DATABASE_*` variables, not a single `DATABASE_URL`: Rails applies `DATABASE_URL` to every environment, so `RAILS_ENV=test bin/rails test` would purge the development database.
+
+The image keeps `RAILS_ENV=development` on purpose: Rails 8's `production:` block in `config/database.yml` needs four databases (primary, cache, queue, cable) plus a `SECRET_KEY_BASE`, which is out of scope here.
 
 ## Quick start (local, no Docker)
 
@@ -61,25 +71,26 @@ bin/dev          # Puma + tailwindcss:watch via foreman, port 3000
 ## Common commands
 
 ```bash
-docker compose exec estimator-web bin/rails console
-docker compose exec estimator-web bin/rails db:migrate
-docker compose exec estimator-web bin/rails test
-docker compose exec estimator-web bash
+# Run from the repo root
+docker compose exec business-backend bin/rails console
+docker compose exec business-backend bin/rails db:migrate
+docker compose exec -e RAILS_ENV=test business-backend bin/rails test
+docker compose exec business-backend bash
 
 # Connect to the dev DB with psql
-docker compose exec web-postgres psql -U postgres estimator_web_development
+docker compose exec postgres psql -U postgres estimator_web_development
 
 # Live logs
-docker compose logs -f estimator-web
+docker compose logs -f business-backend
 
 # Add a gem (rebuild to bake it into the image)
-docker compose exec estimator-web bundle add <gem>
-docker compose build estimator-web
+docker compose exec business-backend bundle add <gem>
+docker compose build business-backend
 ```
 
 ## Cross-service calls
 
-When this project is launched from the **monorepo root** (`docker compose up` in `../`), it shares a network with the FastAPI estimator. Rails can reach it at `http://estimator:8000` (see `ESTIMATOR_API_BASE_URL` in `.env.example`). Launching `estimator-web` standalone leaves that hostname unresolvable — by design.
+Launched from the **monorepo root**, this service shares a network with the FastAPI `ai-service`. Rails reaches it at `http://ai-service:8000` (`ESTIMATOR_API_BASE_URL`, pinned by the compose file) and authenticates with `X-Service-Token` (`AI_SERVICE_TOKEN`). Outside that network the hostname does not resolve, by design.
 
 ## Production / Kamal
 

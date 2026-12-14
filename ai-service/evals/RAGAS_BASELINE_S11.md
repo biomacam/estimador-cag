@@ -109,11 +109,11 @@ corpus ingerido:
 #    - scripts/ está montado; evals/ no, de ahí --golden.
 #    - gpt-5 con razonamiento alto tarda ~2 min por consulta: LLM_TIMEOUT=30 (por defecto) se
 #      queda corto, se sobreescribe solo para este run.
-docker exec estimator mkdir -p /tmp/evals_s11
-docker cp evals/golden_generation_s11.json estimator:/tmp/evals_s11/
-docker exec -e LLM_TIMEOUT=900 -e LLM_RETRIES=1 estimator python scripts/eval_ragas_s11.py \
+docker compose exec ai-service mkdir -p /tmp/evals_s11
+docker compose cp ai-service/evals/golden_generation_s11.json ai-service:/tmp/evals_s11/
+docker compose exec -e LLM_TIMEOUT=900 -e LLM_RETRIES=1 ai-service python scripts/eval_ragas_s11.py \
   --golden /tmp/evals_s11/golden_generation_s11.json --collect-only /tmp/samples.json
-docker cp estimator:/tmp/samples.json samples.json
+docker compose cp ai-service:/tmp/samples.json samples.json
 
 # 2) Puntuar en un venv aislado con ragas (OPENAI_API_KEY en el entorno)
 uv venv /ruta/ragas-venv --python 3.12

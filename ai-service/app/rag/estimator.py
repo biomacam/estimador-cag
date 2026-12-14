@@ -22,6 +22,7 @@ from app.rag.query_reformulator import compose_search_text, reformulate_query
 from app.rag.retrieval.pipeline import retrieve
 from app.rag.schemas import Estimate, EstimationQuery
 from app.rag.validation import check_coherence, verify_citations
+from app.services.reasoning import reasoning_effort_for
 
 log = structlog.get_logger()
 
@@ -69,7 +70,7 @@ async def _generate(
             user_message=user_message,
             response_model=Estimate,
             model_override=settings.GENERATION_MODEL,
-            reasoning_effort=settings.GENERATION_REASONING_EFFORT,
+            reasoning_effort=reasoning_effort_for(settings.GENERATION_MODEL, settings.GENERATION_REASONING_EFFORT),
             # Reasoning tokens count against max_tokens; the 4000 default truncates the JSON.
             max_tokens=settings.GENERATION_MAX_TOKENS,
         )

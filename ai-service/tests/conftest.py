@@ -3,7 +3,22 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import get_settings
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def _disable_service_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the service-token middleware off for the whole suite.
+
+    ``Settings`` reads the repo-root ``.env`` (the one docker compose uses), which
+    carries an ``AI_SERVICE_TOKEN`` on any machine that also runs the Docker stack.
+    Left alone, the middleware would switch on and every ``TestClient`` call would
+    come back 401, since none of them sends the header. The middleware's own
+    behaviour is covered in ``tests/test_service_token.py``, which sets the value
+    on purpose.
+    """
+    monkeypatch.setattr(get_settings(), "AI_SERVICE_TOKEN", None)
 
 
 @pytest.fixture(autouse=True)

@@ -19,8 +19,8 @@ and are tagged ``chunk_type = 'synthetic'``. Clean-up::
 
 Usage::
 
-    docker compose run --rm estimator python scripts/insert_synthetic_chunks_s08.py        # 100
-    docker compose run --rm estimator python scripts/insert_synthetic_chunks_s08.py 30000  # pre-flight
+    docker compose run --rm ai-service python scripts/insert_synthetic_chunks_s08.py        # 100
+    docker compose run --rm ai-service python scripts/insert_synthetic_chunks_s08.py 30000  # pre-flight
 """
 
 from __future__ import annotations

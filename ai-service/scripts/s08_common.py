@@ -41,7 +41,7 @@ def require_embedder() -> OpenAIEmbedder:
         print(
             "ERROR: no OpenAI client available (OPENAI_API_KEY missing).\n"
             "Set it in .env and recreate the container "
-            "(docker compose up -d --force-recreate estimator).",
+            "(docker compose up -d --force-recreate ai-service).",
             file=sys.stderr,
         )
         raise SystemExit(1)

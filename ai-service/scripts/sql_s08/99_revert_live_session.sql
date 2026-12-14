@@ -13,7 +13,7 @@
 --
 -- Uso (desde la raíz del repo):
 --
---   docker compose exec -T postgres psql -U estimator -d estimator \
+--   docker compose exec -T vector-db psql -U estimator -d estimator \
 --     < scripts/sql_s08/99_revert_live_session.sql
 --
 -- Sintéticos a conservar (default 30000): -v keep_synthetic=50000

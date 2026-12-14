@@ -38,23 +38,31 @@ WORKDIR /app
 # Bring in the pre-built virtual environment from the builder stage.
 COPY --from=builder /app/.venv /app/.venv
 
-# Copy application source code.
-COPY app/ /app/app/
-
-# Migrations, run on startup by docker-compose, and the data-source catalog.
-COPY alembic/ /app/alembic/
-COPY alembic.ini /app/alembic.ini
-COPY data/ /app/data/
-COPY scripts/ /app/scripts/
-
-# Streamlit client lives at the repo root, not under app/ — copied separately
-# so the same image can run either the API (default CMD) or the client.
-COPY streamlit_app.py /app/streamlit_app.py
+# Copy application source code. The image is SELF-CONTAINED: everything the
+# service needs at runtime ships inside, so it can be deployed anywhere without
+# the source tree next to it (in cloud there are no bind mounts):
+#   - alembic/ + alembic.ini → the entrypoint runs ``alembic upgrade head``
+#   - pyproject.toml         → alembic's ``prepend_sys_path = .`` + tooling config
+#   - scripts/ + exercises/  → corpus builders and the demo runners with their sample inputs
+#   - data/                  → the seed corpora and the source catalog
+# Streamlit client lives at the service root, not under app/ — copied here so
+# the same image can run either the API (default CMD) or the client.
+COPY app/        /app/app/
+COPY alembic/    /app/alembic/
+COPY scripts/    /app/scripts/
+COPY data/       /app/data/
+COPY exercises/  /app/exercises/
+COPY alembic.ini pyproject.toml streamlit_app.py /app/
+COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 
 # Ensure the non-root user owns everything it needs to run. The HuggingFace cache dir
 # exists in the image so a named volume mounted there inherits appuser ownership
 # (reranker weights download here on first use).
-RUN mkdir -p /home/appuser/.cache/huggingface && \
+# The sed strips CRLF line endings a Windows checkout may have added to the
+# entrypoint (a "\r" after the shebang makes the kernel fail with "not found").
+RUN sed -i 's/\r$//' /app/docker-entrypoint.sh && \
+    chmod +x /app/docker-entrypoint.sh && \
+    mkdir -p /home/appuser/.cache/huggingface && \
     chown -R appuser:appgroup /app /home/appuser/.cache
 
 # Put the virtual environment's bin directory first on PATH so `python` and
@@ -75,7 +83,14 @@ EXPOSE 8501
 
 # Docker-native health check. The orchestrator (Compose, Swarm, K8s) will
 # mark the container as unhealthy if this probe fails consecutively.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+#
+# /health is a lightweight liveness endpoint: it touches neither the LLM nor the
+# database, so probing it every 30 s costs nothing.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+
+# Migrations run in the entrypoint, not in the compose ``command:``, so that a
+# plain ``docker run`` (or a cloud scheduler) also arrives at a migrated schema.
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

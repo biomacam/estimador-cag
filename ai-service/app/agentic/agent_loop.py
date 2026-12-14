@@ -43,6 +43,7 @@ from app.agentic.agent_tools import (
     default_retrieval_backend,
     dispatch_tool,
 )
+from app.services.reasoning import reasoning_params
 
 log = structlog.get_logger()
 
@@ -127,7 +128,7 @@ async def run_estimation_agent(
         instructions=SYSTEM_PROMPT,
         input=[{"role": "user", "content": transcript}],
         tools=TOOL_SCHEMAS,
-        reasoning={"effort": reasoning_effort, "summary": "auto"},
+        **reasoning_params(model, reasoning_effort),
         store=True,
     )
     iterations = 1
@@ -195,7 +196,7 @@ async def run_estimation_agent(
             previous_response_id=response.id,
             input=tool_outputs,
             tools=TOOL_SCHEMAS,
-            reasoning={"effort": reasoning_effort, "summary": "auto"},
+            **reasoning_params(model, reasoning_effort),
             store=True,
         )
         iterations += 1

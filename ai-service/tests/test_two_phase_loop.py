@@ -75,13 +75,13 @@ async def _stub_backend(query: str, sectors: list[str] | None) -> list[dict]:
     ]
 
 
-def _run_recovery(script, flagged=None, **kwargs):
+def _run_recovery(script, flagged=None, model="gpt-5-mini", **kwargs):
     fake = _FakeResponses(script)
     run = asyncio.run(
         run_task_hours_recovery_agent(
             _flagged() if flagged is None else flagged,
             client=_FakeClient(fake),
-            model="gpt-5-mini",
+            model=model,
             retrieval_backend=_stub_backend,
             consensus_fn=distance_weighted_consensus,
             **kwargs,
@@ -162,7 +162,25 @@ def test_structure_agent_returns_tree_and_one_step_trace():
     assert trace.steps[0].tool == "propose_structure"
     assert "2 tasks" in trace.steps[0].observation
     assert trace.steps[0].reasoning_summary is not None
+    assert fake.parse_calls[0]["reasoning"] == {"effort": "medium", "summary": "auto"}
 
+
+def test_reasoning_controls_are_omitted_for_non_reasoning_models():
+    """gpt-4o rejects the ``reasoning`` parameter with a 400, so it must not be sent."""
+    parsed = AgentStructure(
+        modules=[AgentModuleNode(name="Auth", tasks=[AgentTaskNode(name="RBAC")])],
+        confidence="high",
+        reasoning="Standard SaaS shape.",
+    )
+    fake = _FakeResponses(parsed=parsed)
+    asyncio.run(
+        run_structure_agent("a project brief", client=_FakeClient(fake), model="gpt-4o")
+    )
+    assert "reasoning" not in fake.parse_calls[0]
+
+    run, recovery_fake = _run_recovery(_recovery_script(), model="gpt-4o")
+    assert recovery_fake.create_calls
+    assert all("reasoning" not in call for call in recovery_fake.create_calls)
 
 # --- phase 2: hours recovery ----------------------------------------------- #
 def test_recovery_runs_search_then_derive_and_captures_derivations():

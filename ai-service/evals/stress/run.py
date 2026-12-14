@@ -71,8 +71,10 @@ CSV_COLUMNS = [
 
 @contextmanager
 def _open_client(http_base_url: str | None) -> Iterator[httpx.Client | Any]:
+    from app.service_token import service_token_headers
+
     if http_base_url:
-        with httpx.Client(base_url=http_base_url, timeout=180.0) as client:
+        with httpx.Client(base_url=http_base_url, timeout=180.0, headers=service_token_headers()) as client:
             yield client
         return
 
@@ -86,7 +88,7 @@ def _open_client(http_base_url: str | None) -> Iterator[httpx.Client | Any]:
     store = SessionStore()
     app.dependency_overrides[get_session_store] = lambda: store
     try:
-        with TestClient(app) as client:
+        with TestClient(app, headers=service_token_headers()) as client:
             yield client
     finally:
         app.dependency_overrides.pop(get_session_store, None)

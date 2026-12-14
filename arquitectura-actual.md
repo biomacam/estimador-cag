@@ -195,21 +195,21 @@ flowchart TB
 
 ## 2. Trace anotado de una transcripción
 
-Trace manual de [02_ambiguous.txt](examples/transcripts/02_ambiguous.txt) a traves del sistema tal como esta hoy, ejecutado el 2026-11-01 con el script cliente [examples/trace_s09.py](examples/trace_s09.py) . El script no anade comportamiento al servicio: embebe la transcripcion y llama a `/search`.
+Trace manual de [02_ambiguous.txt](ai-service/examples/transcripts/02_ambiguous.txt) a traves del sistema tal como esta hoy, ejecutado el 2026-11-01 con el script cliente [examples/trace_s09.py](ai-service/examples/trace_s09.py) . El script no anade comportamiento al servicio: embebe la transcripcion y llama a `/search`.
 
 **Estado del sistema durante el trace:**
 
-- Stack: `estimator` + `postgres` (pgvector) + `redis`, levantados con `docker compose up -d --build estimator`.
+- Stack: `ai-service` + `vector-db` (pgvector) + `redis`, levantados con `docker compose up -d --build ai-service`.
 - Corpus: los 15 presupuestos de `data/budgets_sample.json`, ingeridos con `scripts/query_examples.py` via `POST /embeddings/ingest` (`document_type = historical_budget`), en total 52 chunks `budget_component`, todos con embedding.
 - Indices de `chunks`: `chunks_pkey`, `ix_chunks_document_id`, `ix_chunks_chunk_type` y `ix_chunks_metadata_gin`. **No hay indice HNSW**, por lo que la busqueda es un sequential scan exacto (baseline de S08).
 
 ```powershell
-docker compose up -d --build estimator
-docker compose run --rm -e ESTIMATOR_BASE_URL=http://estimator:8000 estimator python scripts/query_examples.py
+docker compose up -d --build ai-service
+docker compose run --rm -e ESTIMATOR_BASE_URL=http://ai-service:8000 ai-service python scripts/query_examples.py
 docker compose run --rm `
-  -v "${PWD}/examples:/app/examples:ro" `
-  -e ESTIMATOR_BASE_URL=http://estimator:8000 `
-  estimator python examples/trace_s09.py examples/transcripts/02_ambiguous.txt
+  -v "${PWD}/ai-service/examples:/app/examples:ro" `
+  -e ESTIMATOR_BASE_URL=http://ai-service:8000 `
+  ai-service python examples/trace_s09.py examples/transcripts/02_ambiguous.txt
 ```
 
 ### Paso 1 — Embeber la transcripción completa
@@ -311,7 +311,7 @@ El fallo no es solo que falte informacion en el corpus: buscar la reunion entera
 
 ## 3. Diagnóstico
 
-Cinco fallos que hoy impiden convertir [02_ambiguous.txt](examples/transcripts/02_ambiguous.txt) en una estimación de calidad, ordenados de más a menos relevante. Además del trace, se apoyan en tres comprobaciones hechas el 2026-11-01 sobre el mismo stack y el mismo corpus (15 presupuestos, 52 chunks):
+Cinco fallos que hoy impiden convertir [02_ambiguous.txt](ai-service/examples/transcripts/02_ambiguous.txt) en una estimación de calidad, ordenados de más a menos relevante. Además del trace, se apoyan en tres comprobaciones hechas el 2026-11-01 sobre el mismo stack y el mismo corpus (15 presupuestos, 52 chunks):
 
 - **Consultas cortas por necesidad** a `POST /search` (`k=3`), en español y en inglés:
 

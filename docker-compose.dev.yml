@@ -1,0 +1,105 @@
+# =============================================================================
+# Development override
+# =============================================================================
+# Layered on top of the strict docker-compose.yml:
+#
+#     docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# The strict file is the reference for "how it goes to production"; this one
+# publishes things that would be a hole in production:
+#
+#   - AI service on localhost:8000 (+ /docs), databases and Redis on the host
+#   - source bind-mounted into the containers, with hot reload
+#   - the Streamlit client (not part of the strict system)
+#
+# If you keep a local docker-compose.override.yml (e.g. corporate CA bundle),
+# add it as a third -f: an explicit -f disables its automatic loading.
+
+services:
+  business-backend:
+    # The image runs as non-root `rails`; with the source bind-mounted from a
+    # Windows/macOS host that user cannot write log/ or app/assets/builds/.
+    user: "0:0"
+    volumes:
+      # Full bind mount: any change in app/, config/, db/migrate/... is seen
+      # immediately by the Rails autoloader and tailwindcss:watch.
+      - ./business-backend:/rails
+      # Defensive: if jsbundling is added later, node_modules stays inside.
+      - node_modules:/rails/node_modules
+    # bin/dev = foreman with Puma + tailwindcss:watch (Procfile.dev). The image
+    # entrypoint still runs db:prepare first.
+    command: ["bin/dev"]
+    # Needed for binding.irb / the debug gem with `docker attach`.
+    tty: true
+    stdin_open: true
+
+  ai-service:
+    ports:
+      # DEVELOPMENT ONLY. In the strict compose this port does not exist.
+      - "${AI_SERVICE_PORT:-8000}:8000"
+    volumes:
+      # The same directories the image already contains, mounted on top so code,
+      # ingest sources and new migrations are reflected without rebuilding.
+      - ./ai-service/app:/app/app
+      - ./ai-service/data:/app/data
+      - ./ai-service/scripts:/app/scripts
+      # Sample transcripts and stubs used by scripts/run_graph_s13.py.
+      - ./ai-service/exercises:/app/exercises
+      - ./ai-service/alembic:/app/alembic
+      - ./ai-service/alembic.ini:/app/alembic.ini
+    # The entrypoint still applies migrations; here we only add --reload.
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+  vector-db:
+    ports:
+      # Matches the host DATABASE_URL in .env.example and the default in app/config.py.
+      - "5433:5432"
+
+  postgres:
+    ports:
+      # 5434, not 5432: that port is commonly taken by a local PostgreSQL install.
+      - "5434:5432"
+
+  redis:
+    ports:
+      - "6379:6379"
+      - "8001:8001"  # RedisInsight UI
+
+  streamlit:
+    build: ./ai-service
+    ports:
+      - "8501:8501"
+
+    env_file:
+      - .env
+
+    # Reach the AI service over the compose network, not localhost.
+    environment:
+      ESTIMATOR_API_BASE_URL: http://ai-service:8000
+      # Sent as X-Service-Token (same value as in the strict compose).
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?AI_SERVICE_TOKEN is required - copy .env.example to .env and set it (openssl rand -hex 32)}
+      # Same image as ai-service, but the client has no database: only
+      # ai-service applies migrations.
+      RUN_MIGRATIONS: "false"
+
+    depends_on:
+      ai-service:
+        condition: service_healthy
+
+    # Bind-mount the client script so edits are reflected without rebuilding.
+    volumes:
+      - ./ai-service/streamlit_app.py:/app/streamlit_app.py
+
+    command: streamlit run streamlit_app.py --server.address 0.0.0.0 --server.port 8501
+
+    restart: unless-stopped
+
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  node_modules:

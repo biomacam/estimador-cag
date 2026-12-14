@@ -675,7 +675,7 @@ def test_query_examples_calls_search_and_formats_top_results(monkeypatch, capsys
 
     client = clients[0]
     budget_count = len(json.loads(query_examples.CORPUS_PATH.read_text(encoding="utf-8")))
-    assert client.kwargs == {"timeout": 120.0}
+    assert client.kwargs == {"timeout": 120.0, "headers": {}}  # no service token configured in tests
     assert client.health_checks == ["http://localhost:8000/health"]
     ingest_calls = [call for call in client.calls if call[0].endswith("/embeddings/ingest")]
     search_calls = [call for call in client.calls if call[0].endswith("/search")]

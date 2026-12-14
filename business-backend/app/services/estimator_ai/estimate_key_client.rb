@@ -25,6 +25,9 @@ module EstimatorAi
     def handle_estimate_response(response)
       case response.status
       when 401
+        # A rejected service token is a different problem from a wrong API key.
+        return handle_response(response) if service_token_rejected?(response)
+
         raise InvalidRequest, "La clave ESTIMATE_API_KEY no coincide con la del servicio IA."
       when 409
         raise InvalidRequest, "La operación ya no está pendiente. Actualiza el estado desde el checkpoint."
@@ -36,6 +39,11 @@ module EstimatorAi
       else
         handle_response(response)
       end
+    end
+
+    def service_token_rejected?(response)
+      detail = extract_detail(response.body)
+      detail.is_a?(Hash) && detail["reason"] == "invalid_service_token"
     end
   end
 end

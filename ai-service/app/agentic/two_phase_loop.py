@@ -40,6 +40,7 @@ from app.agentic.two_phase_tools import (
     TaskRetrievalBackend,
     dispatch_hours_tool,
 )
+from app.services.reasoning import reasoning_params
 
 log = structlog.get_logger()
 
@@ -118,7 +119,7 @@ async def run_structure_agent(
         model=model,
         instructions=_with_persona(STRUCTURE_SYSTEM_PROMPT, persona),
         input=[{"role": "user", "content": brief}],
-        reasoning={"effort": reasoning_effort, "summary": "auto"},
+        **reasoning_params(model, reasoning_effort),
         text_format=AgentStructure,
         store=True,
     )
@@ -195,7 +196,7 @@ async def run_task_hours_recovery_agent(
         instructions=_with_persona(HOURS_RECOVERY_SYSTEM_PROMPT, persona),
         input=[{"role": "user", "content": user_message}],
         tools=HOURS_TOOL_SCHEMAS,
-        reasoning={"effort": reasoning_effort, "summary": "auto"},
+        **reasoning_params(model, reasoning_effort),
         store=True,
     )
     iterations = 1
@@ -276,7 +277,7 @@ async def run_task_hours_recovery_agent(
             previous_response_id=response.id,
             input=tool_outputs,
             tools=HOURS_TOOL_SCHEMAS,
-            reasoning={"effort": reasoning_effort, "summary": "auto"},
+            **reasoning_params(model, reasoning_effort),
             store=True,
         )
         iterations += 1

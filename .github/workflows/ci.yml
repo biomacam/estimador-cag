@@ -29,7 +29,9 @@ jobs:
       uses: astral-sh/setup-uv@v6
 
     - name: Instalar dependencias
+      working-directory: ai-service
       run: uv sync --locked --all-groups
 
     - name: Ejecutar tests
+      working-directory: ai-service
       run: uv run pytest  

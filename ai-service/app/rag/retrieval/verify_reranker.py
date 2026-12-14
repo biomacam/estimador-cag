@@ -2,7 +2,7 @@
 
 Run BEFORE enabling reranking::
 
-    docker compose exec estimator python -m app.rag.retrieval.verify_reranker
+    docker compose exec ai-service python -m app.rag.retrieval.verify_reranker
     .venv\\Scripts\\python.exe -m app.rag.retrieval.verify_reranker
 
 It loads the configured model and scores a tiny pair where one document is
