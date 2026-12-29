@@ -60,6 +60,23 @@ def test_dataset_has_15_plus_valid_cases_with_unique_ids_and_out_of_scope_mix() 
     assert any(c.expected_out_of_scope for c in cases)
 
 
+def test_versioned_golden_set_has_ranges_edge_cases_and_abstention() -> None:
+    path = Path(__file__).resolve().parents[1] / "eval" / "golden_set.json"
+    cases = json.loads(path.read_text(encoding="utf-8"))
+
+    assert len(cases) >= 5
+    assert len({case["id"] for case in cases}) == len(cases)
+    assert any(case["difficulty"] == "hard" for case in cases)
+    assert any(case["expect_abstention"] for case in cases)
+    for case in cases:
+        if case["expect_abstention"]:
+            assert case["expected_engineer_days"] is None
+            assert case["acceptable_range"] is None
+        else:
+            low, high = case["acceptable_range"]
+            assert low <= case["expected_engineer_days"] <= high
+
+
 def test_all_metrics_pass_for_a_result_inside_every_expectation() -> None:
     assert _by_name(_case(), _estimation()) == {
         "schema_adherence": True, "cost_bounds": True, "content_recall": True,

@@ -1,0 +1,1 @@
+﻿{"path":"/v1/estimate/from-transcript","cost_usd":0.014826,"total_tokens":3530,"latency_ms":27247.836,"llm_calls":2,"event":"request_completed","completion_tokens":800,"prompt_tokens":2730,"status":200,"request_id":"ejemplo"}

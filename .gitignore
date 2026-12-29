@@ -30,6 +30,9 @@ ai-service/evals/stress/results.csv
 
 # Session guides / docs
 docs/
+!/docs/
+/docs/*
+!/docs/evaluation.md
 
 # Graphify generated artifacts
 /graphify-out/

@@ -1,0 +1,37 @@
+{
+  "generated_at": "2026-12-29T06:48:40+00:00",
+  "overall": {
+    "requests": 1,
+    "errors": 0,
+    "error_rate": 0.0,
+    "latency_mean_ms": 27247.836,
+    "latency_p95_ms": 27247.836,
+    "cost_mean_usd": 0.014826,
+    "cost_total_usd": 0.014826,
+    "tokens_total": 3530,
+    "llm_calls": 2
+  },
+  "by_path": {
+    "/v1/estimate/from-transcript": {
+      "requests": 1,
+      "errors": 0,
+      "error_rate": 0.0,
+      "latency_mean_ms": 27247.836,
+      "latency_p95_ms": 27247.836,
+      "cost_mean_usd": 0.014826,
+      "cost_total_usd": 0.014826,
+      "tokens_total": 3530,
+      "llm_calls": 2
+    }
+  },
+  "recent_requests": [
+    {
+      "request_id": "ejemplo",
+      "path": "/v1/estimate/from-transcript",
+      "status": 200,
+      "latency_ms": 27247.836,
+      "cost_usd": 0.014826,
+      "total_tokens": 3530
+    }
+  ]
+}

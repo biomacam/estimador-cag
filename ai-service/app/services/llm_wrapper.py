@@ -29,6 +29,7 @@ import structlog
 from litellm import Router
 from pydantic import BaseModel
 
+from app.observability import record_llm_call
 from app.services.cache import EstimationCache
 from app.services.evaluation import OK_FINISH_REASONS
 
@@ -59,7 +60,14 @@ MODEL_COSTS: dict[str, dict[str, float]] = {
 
 def _estimate_cost(model: str, tokens_in: int, tokens_out: int) -> float:
     base = _normalise_model_name(model)
-    costs = MODEL_COSTS.get(base) or MODEL_COSTS.get(model) or {"input": 0.0, "output": 0.0}
+    costs = MODEL_COSTS.get(base) or MODEL_COSTS.get(model)
+    if costs is None:
+        candidates = [key for key in MODEL_COSTS if base.startswith(f"{key}-")]
+        if candidates:
+            costs = MODEL_COSTS[max(candidates, key=len)]
+        else:
+            log.warning("model_not_in_pricing_table", model=base)
+            costs = {"input": 0.0, "output": 0.0}
     return round((tokens_in * costs["input"] + tokens_out * costs["output"]) / 1_000_000, 6)
 
 
@@ -266,14 +274,16 @@ class LLMWrapper:
         usage = getattr(completion, "usage", None)
         tokens_in = getattr(usage, "prompt_tokens", 0) or 0
         tokens_out = getattr(usage, "completion_tokens", 0) or 0
-        model = _normalise_model_name(target_model)
+        model = _normalise_model_name(getattr(completion, "model", None) or target_model)
+        cost_usd = _estimate_cost(model, tokens_in, tokens_out)
+        record_llm_call(tokens_in=tokens_in, tokens_out=tokens_out, cost_usd=cost_usd)
         meta = {
             "model": model,
-            "provider": _provider_from_model(target_model),
+            "provider": _provider_from_model(model),
             "latency_ms": int((time.perf_counter() - started) * 1000),
             "tokens_in": tokens_in,
             "tokens_out": tokens_out,
-            "cost_usd": _estimate_cost(model, tokens_in, tokens_out),
+            "cost_usd": cost_usd,
         }
         log.info(f"{event}_completed", response_model=response_model.__name__, **meta)
         return validated, meta
@@ -335,6 +345,11 @@ class LLMWrapper:
 
         latency_ms = int((time.perf_counter() - t0) * 1000)
         result = self._normalise_response(response, latency_ms=latency_ms)
+        record_llm_call(
+            tokens_in=result["usage"]["input_tokens"],
+            tokens_out=result["usage"]["output_tokens"],
+            cost_usd=result["cost_usd"],
+        )
 
         if result["finish_reason"] not in OK_FINISH_REASONS:
             log.error(
@@ -375,7 +390,7 @@ class LLMWrapper:
         stays consistent. Cache misses stream live; once the stream ends, a
         non-``stop``/``end_turn`` finish reason raises ``LLMTruncatedResponseError``
         instead of caching — only complete responses are ever cached (no ``cost_usd``
-        either way, since LiteLLM does not always report token usage for streaming calls).
+        either way when the provider omits streaming usage; that gap is logged).
         """
         cache_key_model = model_override or self.primary_model
         cache_key = EstimationCache.make_key(
@@ -410,9 +425,13 @@ class LLMWrapper:
         t0 = time.perf_counter()
         full_text: list[str] = []
         finish_reason: str | None = None
+        usage = None
+        served_model = model_override or self.primary_model
         try:
             response = self._dispatch(model_override=model_override, **kwargs)
             for chunk in response:
+                served_model = getattr(chunk, "model", None) or served_model
+                usage = getattr(chunk, "usage", None) or usage
                 delta = _extract_delta(chunk)
                 if delta:
                     full_text.append(delta)
@@ -429,6 +448,16 @@ class LLMWrapper:
                 latency_ms=latency_ms,
             )
             raise
+        finally:
+            if usage is None:
+                log.warning("llm_stream_usage_missing", model=served_model)
+            tokens_in = getattr(usage, "prompt_tokens", 0) or 0
+            tokens_out = getattr(usage, "completion_tokens", 0) or 0
+            record_llm_call(
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
+                cost_usd=_estimate_cost(served_model, tokens_in, tokens_out),
+            )
 
         latency_ms = int((time.perf_counter() - t0) * 1000)
         rendered = "".join(full_text)
@@ -481,6 +510,7 @@ class LLMWrapper:
         }
         if stream:
             kwargs["stream"] = True
+            kwargs["stream_options"] = {"include_usage": True}
 
         if thinking_budget is not None:
             target_model = model_override or self.primary_model
