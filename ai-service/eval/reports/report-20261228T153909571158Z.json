@@ -1,0 +1,47 @@
+{
+  "started_at": "2026-12-28T15:39:09.571158+00:00",
+  "finished_at": "2026-12-28T15:39:37.147893+00:00",
+  "base_url": "http://localhost:8000",
+  "endpoint": "/v1/estimate/from-transcript",
+  "metrics": {
+    "within_range_rate": 0.0,
+    "mean_absolute_error": 61.0,
+    "abstention_correct": null,
+    "mean_latency_ms": 27264.4,
+    "p95_latency_ms": 27264.4,
+    "source_inclusion_rate": 0.0,
+    "citation_validity_rate": 1.0,
+    "cases_total": 1,
+    "cases_passed": 0
+  },
+  "cases": [
+    {
+      "id": "case-001-ecommerce-checkout",
+      "difficulty": "easy",
+      "status": 200,
+      "latency_ms": 27264.4,
+      "confidence": "medium",
+      "type": "estimation",
+      "passed": false,
+      "predicted": 28,
+      "expected": 89,
+      "acceptable_range": [
+        45,
+        120
+      ],
+      "within_range": false,
+      "abs_error": 61,
+      "expected_sources": [
+        "TASK-2022-0001",
+        "TASK-2025-0008"
+      ],
+      "source_document_ids": [
+        "TASK-2022-0011",
+        "TASK-2024-0009"
+      ],
+      "sources_pass": false,
+      "citation_validity": true,
+      "detail": "28 outside [45, 120]"
+    }
+  ]
+}

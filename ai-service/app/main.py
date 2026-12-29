@@ -1,5 +1,6 @@
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
+from time import perf_counter
 from uuid import uuid4
 
 import structlog
@@ -7,8 +8,11 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import Settings, get_settings
+from app.observability import begin_request, end_request
 from app.embedding_pipeline.router import router as embeddings_router
 from app.graph.observability import configure_logfire
 from app.rag.rate_limiting import limiter, rate_limit_exceeded_handler
@@ -160,7 +164,7 @@ app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 
 # Shared-secret gate in front of the whole application. Starlette runs middleware
 # in REVERSE registration order, so registering the token check before
-# request_id_middleware below yields
+# RequestMetricsMiddleware below yields
 #
 #     request_id  ->  service_token  ->  routers
 #
@@ -170,18 +174,51 @@ app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 app.middleware("http")(service_token_middleware)
 
 
-@app.middleware("http")
-async def request_id_middleware(request: Request, call_next):
-    """Bind a correlation id for structlog and echo it on the ``X-Request-ID`` header."""
-    request_id = request.headers.get("X-Request-ID") or str(uuid4())
-    request.state.request_id = request_id
-    structlog.contextvars.bind_contextvars(request_id=request_id)
-    try:
-        response = await call_next(request)
-    finally:
-        structlog.contextvars.unbind_contextvars("request_id")
-    response.headers["X-Request-ID"] = request_id
-    return response
+class RequestMetricsMiddleware:
+    """Correlation and one metric event after the complete response, including SSE."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
+        request_id = request.headers.get("X-Request-ID") or str(uuid4())
+        request.state.request_id = request_id
+        bindings = structlog.contextvars.bind_contextvars(request_id=request_id)
+        token = begin_request() if request.url.path not in {"/health", "/health/ready"} else None
+        started = perf_counter()
+        status = 500
+
+        async def send_response(message: Message) -> None:
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                MutableHeaders(scope=message)["X-Request-ID"] = request_id
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_response)
+        finally:
+            try:
+                if token is not None:
+                    metrics = end_request(token)
+                    structlog.get_logger().info(
+                        "request_completed",
+                        request_id=request_id,
+                        path=request.url.path,
+                        method=request.method,
+                        status=status,
+                        latency_ms=round((perf_counter() - started) * 1000, 3),
+                        **metrics.as_dict(),
+                    )
+            finally:
+                structlog.contextvars.reset_contextvars(**bindings)
+
+
+app.add_middleware(RequestMetricsMiddleware)
 
 
 @app.exception_handler(LLMConfigurationError)

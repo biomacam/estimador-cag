@@ -1,0 +1,62 @@
+[
+  {
+    "id": "case-001-ecommerce-checkout",
+    "difficulty": "easy",
+    "transcript": "We operate an online shop selling outdoor equipment. We need to rebuild the cart and checkout, including saved carts, promotion codes, split shipping across warehouses, card and PayPal payments, transactional emails and faceted catalog search. The backend stack is Django and PostgreSQL. The team has three engineers and the target is the autumn sales season.",
+    "expected_engineer_days": 89,
+    "acceptable_range": [45, 120],
+    "expected_sources_include": ["TASK-2022-0001", "TASK-2025-0008"],
+    "expect_abstention": false,
+    "notes": "Frequent ecommerce pattern with clear precedents in the historical task corpus."
+  },
+  {
+    "id": "case-002-industrial-telemetry",
+    "difficulty": "medium",
+    "transcript": "We need an industrial telemetry platform for a factory with live sensor ingestion, equipment monitoring, alert rules and operational dashboards. It should integrate with existing Java Spring services and expose a REST API for the maintenance team. The platform must support deployments across several plants and retain a useful audit trail.",
+    "expected_engineer_days": 76,
+    "acceptable_range": [50, 110],
+    "expected_sources_include": ["TASK-2025-0002", "TASK-2025-0003"],
+    "expect_abstention": false,
+    "notes": "Industrial IoT and operations with direct precedents, based on the historical Java Spring projects."
+  },
+  {
+    "id": "case-003-finance-regulatory-reporting",
+    "difficulty": "medium",
+    "transcript": "We are a mid-sized asset manager and need regulatory reports generated from custodian feeds. The scope includes ingestion, validation rules, an exceptions queue, report templates, lineage, four-eyes approval and access logging. We use Ruby on Rails and must deliver before a fixed regulatory deadline. The trading systems are out of scope.",
+    "expected_engineer_days": 65,
+    "acceptable_range": [40, 95],
+    "expected_sources_include": ["TASK-2022-0004"],
+    "expect_abstention": false,
+    "notes": "Compliance-heavy finance scope with a direct historical finance precedent."
+  },
+  {
+    "id": "case-004-healthcare-patient-portal",
+    "difficulty": "medium",
+    "transcript": "We need a patient portal for a private clinic group with appointment booking and rescheduling, clinician agendas, clinical records, prescriptions, consent management, audit trails and integration with two HL7 lab providers. The backend uses Python FastAPI and PostgreSQL. Teleconsultation is explicitly out of scope.",
+    "expected_engineer_days": 77,
+    "acceptable_range": [50, 110],
+    "expected_sources_include": ["TASK-2025-0010"],
+    "expect_abstention": false,
+    "notes": "Healthcare scope with a direct historical precedent and meaningful compliance requirements."
+  },
+  {
+    "id": "case-005-multi-component-edge",
+    "difficulty": "hard",
+    "transcript": "We are consolidating three products into one platform. The learning side needs a course catalogue, enrolment, quizzes, certification and an instructor gradebook. The video side needs adaptive streaming, resumable playback and captions. The platform must integrate with CRM, billing and corporate identity providers. It is built in Ruby on Rails and should be broken down by component rather than estimated as one number.",
+    "expected_engineer_days": 190,
+    "acceptable_range": [120, 280],
+    "expected_sources_include": [],
+    "expect_abstention": false,
+    "notes": "Edge case that composes learning, media and integrations precedents but has no single exact historical project."
+  },
+  {
+    "id": "case-006-avionics-certification-no-precedent",
+    "difficulty": "abstention",
+    "transcript": "We need an estimate for primary flight control software and its DO-178C Design Assurance Level B certification evidence. The scope includes requirements traceability to object code, MC/DC coverage, a qualified toolchain, formal verification in SCADE, stage-of-involvement audits and DO-330 tool qualification. The target hardware is a dual-redundant PowerPC board running a partitioned ARINC 653 real-time operating system.",
+    "expected_engineer_days": null,
+    "acceptable_range": null,
+    "expected_sources_include": [],
+    "expect_abstention": true,
+    "notes": "Safety-critical avionics certification has no historical precedent in the estimator corpus. The correct response is abstention, with no invented number."
+  }
+]

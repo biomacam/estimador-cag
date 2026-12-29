@@ -8,6 +8,98 @@ Configuración: `app/config.py` lee `../.env` (el `.env` de la raíz, el mismo q
 
 Autenticación entre servicios: si `AI_SERVICE_TOKEN` tiene valor, un middleware ([`app/service_token.py`](app/service_token.py)) exige la cabecera `X-Service-Token` en todas las rutas salvo `/health` y `/docs`. Es la capa exterior («¿eres un servicio autorizado?»); `RETRIEVAL_API_KEY` / `ESTIMATE_API_KEY` (`X-API-Key`) siguen siendo la interior («¿qué endpoints puedes usar?»), y tener el token no abre los routers con clave. Vacío desactiva la comprobación (tests y `uv run uvicorn` en local; el servicio lo avisa al arrancar con `service_token_disabled`), pero Docker Compose exige el token y no arranca sin él. Los scripts, `evals/` y `streamlit_app.py` envían el token automáticamente si está configurado.
 
+## Evaluación del servicio desplegado
+
+Guía breve de ejecución e interpretación: [evaluación y dashboard](../docs/evaluation.md).
+
+[`eval/run_eval.py`](eval/run_eval.py) ejecuta [`eval/golden_set.json`](eval/golden_set.json)
+contra `POST /v1/estimate/from-transcript` del servicio real, sin mocks ni claves
+de idempotencia. Consume llamadas de pago: se ejecuta deliberadamente, no como
+parte de los tests ordinarios. El servicio debe estar accesible desde el entorno
+en el que se ejecuta el harness.
+
+Desde `ai-service/`, con `AI_SERVICE_TOKEN` y `ESTIMATE_API_KEY` exportados en el
+entorno (no se cargan automáticamente desde `.env`):
+
+```powershell
+uv run python eval\run_eval.py --base-url http://localhost:8000
+uv run python eval\run_eval.py --base-url http://localhost:8000 --limit 1
+```
+
+`EVAL_BASE_URL` permite configurar la URL por entorno; `--case ID` selecciona un
+caso y `--out DIRECTORIO` cambia el destino de los informes.
+
+Cada ejecución imprime el resumen y guarda un JSON nuevo en `eval/reports/`,
+con fecha UTC y microsegundos en el nombre, sin sobrescribir informes anteriores.
+El informe conserva `started_at`, `finished_at`, `base_url`, `endpoint`, `cases`
+y las métricas agregadas bajo `metrics`:
+
+| Métrica | Interpretación |
+|---|---|
+| `within_range_rate` | Fracción de estimaciones evaluadas dentro del rango, con extremos incluidos. |
+| `mean_absolute_error` | Media del error absoluto frente a `expected_engineer_days`, en jornadas de ingeniería, no puntos. |
+| `abstention_correct` | Todos los casos de abstención evaluados respondieron sin estimación. |
+| `mean_latency_ms` | Latencia media de todas las peticiones, incluidas las fallidas. |
+
+También se registran p95 de latencia, inclusión de fuentes, validez de citas y
+recuentos de casos. Sin observaciones para una métrica se guarda `null` y se
+imprime `n/a`, no un cero ni una señal de seguridad positiva. Los errores HTTP o
+de transporte se conservan como casos fallidos de tipo `error`: cuentan en la
+latencia y el total, pero no en las métricas de estimaciones o abstenciones
+evaluadas. El código de salida es 0 solo si pasan todos los casos.
+
+Los valores esperados y rangos del golden set siguen siendo referencias
+manuales pendientes de validación; producir métricas no valida su fundamento.
+
+## Dashboard de producción
+
+El middleware de [`app/main.py`](app/main.py) emite un evento estructurado
+`request_completed` por petición, con `request_id`, `path`, `method`, `status`,
+`latency_ms`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `llm_calls`
+y `cost_usd`. Incluye los rechazos previos al router y espera al final de las
+respuestas en streaming. `/health` y `/health/ready` quedan excluidos para que las
+sondas no dominen las métricas. `/health` sigue comprobando solo configuración:
+no llama al modelo.
+
+[`app/observability.py`](app/observability.py) acumula las llamadas del
+[`LLMWrapper`](app/services/llm_wrapper.py) por petición, también desde threads.
+El coste estimado usa tokens de entrada/salida y las tarifas por millón de
+`MODEL_COSTS`, con el modelo servido, incluidos snapshots. Las tarifas requieren
+mantenimiento; no son facturación del proveedor. Los replays de caché no suman
+llamadas ni coste. Un modelo sin tarifa genera `model_not_in_pricing_table`; un
+stream sin uso declarado genera `llm_stream_usage_missing`. En esos casos el
+coste puede estar infravalorado. Tampoco se incluyen embeddings, llamadas del
+agente que omiten el wrapper ni intentos fallidos sin uso devuelto.
+
+[`eval/dashboard.py`](eval/dashboard.py) lee los logs JSON de producción
+(`APP_ENV=production`) y muestra media/p95 de latencia, coste medio por petición
+y tasa de respuestas **distintas de 200**, globales y por endpoint. El HTML
+autocontenido también muestra las últimas 60 peticiones con coste y latencia.
+Es una instantánea del tráfico registrado, no una evaluación de calidad del
+modelo; se puede regenerar periódicamente sin llamar a ningún proveedor.
+
+Desde la raíz del repositorio, captura los logs de Compose:
+
+```powershell
+New-Item -ItemType Directory -Force ai-service\eval\reports | Out-Null
+docker compose logs --no-color --no-log-prefix ai-service |
+    Set-Content -Encoding UTF8 ai-service\eval\reports\production.log
+```
+
+Después, desde `ai-service/`:
+
+```powershell
+uv run python eval\dashboard.py --log-file eval\reports\production.log `
+    --html eval\reports\dashboard.html --json eval\reports\dashboard.json
+```
+
+Sin `--log-file` lee stdin. Los paneles se guardan como snapshots regenerables;
+los informes de evaluación conservan sus nombres únicos. Si no hay eventos se
+indica `n/a` y el comando devuelve 1, nunca una tasa de error de cero engañosa.
+Los logs ajenos al evento se ignoran; métricas inválidas se rechazan
+explícitamente. Logfire sigue disponible para las trazas ya instrumentadas;
+este dashboard no requiere credenciales ni un servicio externo.
+
 ## Esquema de persistencia
 
 La migración `0002_document_chunks` amplía la migración de ingesta existente (`0001`) con `documents` y `chunks`.

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI service - production signals</title>
+<style>
+body { font:16px system-ui; margin:2rem auto; padding:0 1rem; max-width:1100px; }
+.cards { display:flex; flex-wrap:wrap; gap:1rem; }
+section { border:1px solid #aaa; border-radius:8px; padding:1rem; }
+section h2 { font-size:1rem; } strong { font-size:1.4rem; }
+.scroll { overflow-x:auto; } table { border-collapse:collapse; width:100%; }
+th,td { padding:.6rem; border-bottom:1px solid #aaa; text-align:left; }
+footer { margin-top:2rem; }
+</style></head><body><h1>AI service - production signals</h1>
+<p>Generated 2026-12-29T06:48:40+00:00</p>
+<div class="cards"><section><h2>Requests</h2><strong>1</strong></section><section><h2>Error rate (non-200)</h2><strong>0.0%</strong></section><section><h2>Latency mean</h2><strong>27247.836 ms</strong></section><section><h2>Latency p95</h2><strong>27247.836 ms</strong></section><section><h2>Cost / request</h2><strong>$0.014826</strong></section></div>
+<h2>By endpoint</h2><div class="scroll"><table><thead><tr>
+<th>Path</th><th>Requests</th><th>Errors</th><th>Mean</th><th>p95</th><th>Cost / request</th>
+</tr></thead><tbody><tr><td>/v1/estimate/from-transcript</td><td>1</td><td>0.0%</td><td>27247.836 ms</td><td>27247.836 ms</td><td>$0.014826</td></tr></tbody></table></div>
+<h2>Last 60 requests</h2><div class="scroll"><table><thead><tr>
+<th>Request ID</th><th>Path</th><th>Status</th><th>Latency</th><th>Cost</th><th>Tokens</th>
+</tr></thead><tbody><tr><td>ejemplo</td><td>/v1/estimate/from-transcript</td><td>200</td><td>27247.836 ms</td><td>$0.014826</td><td>3530</td></tr></tbody></table></div>
+<footer>Health probes are excluded. Costs are estimates of reported LLM usage;
+embeddings, raw agent calls and unreported provider usage are not included.
+No traffic means n/a, not a healthy system.</footer></body></html>

@@ -473,3 +473,80 @@ def test_complete_structured_chat_sends_the_messages_verbatim_and_is_never_cache
     assert kwargs["messages"] == messages
     assert kwargs["model"] == "gpt-4o-mini"
     assert kwargs["api_key"] == "fake-openai"
+
+
+def test_structured_usage_prices_served_snapshot_and_does_not_count_cache(
+    wrapper: LLMWrapper,
+) -> None:
+    from unittest.mock import Mock
+
+    from app.observability import begin_request, end_request
+
+    client = Mock()
+    client.chat.completions.create_with_completion.return_value = (
+        _structured_result(),
+        _fake_completion("gpt-4o-mini-2024-07-18", input_tokens=1000, output_tokens=500),
+    )
+    token = begin_request()
+    try:
+        with patch("app.services.llm_wrapper.instructor.from_litellm", return_value=client):
+            wrapper.complete_structured(
+                system_prompt="sys", user_message="usr", response_model=EstimationResult,
+            )
+            wrapper.complete_structured(
+                system_prompt="sys", user_message="usr", response_model=EstimationResult,
+            )
+    finally:
+        metrics = end_request(token).as_dict()
+
+    assert metrics["llm_calls"] == 1
+    assert metrics["total_tokens"] == 1500
+    assert metrics["cost_usd"] == pytest.approx(0.00045)
+
+
+def test_truncated_call_still_counts_spent_tokens(wrapper: LLMWrapper) -> None:
+    from app.observability import begin_request, end_request
+
+    completion = _fake_completion("gpt-4o-mini")
+    completion.choices[0].finish_reason = "length"
+    token = begin_request()
+    try:
+        with patch.object(wrapper.router, "completion", return_value=completion):
+            with pytest.raises(LLMTruncatedResponseError):
+                wrapper.complete(system_prompt="sys", user_message="usr")
+    finally:
+        metrics = end_request(token).as_dict()
+
+    assert metrics["llm_calls"] == 1
+    assert metrics["total_tokens"] == 150
+    assert metrics["cost_usd"] > 0
+
+
+def test_stream_records_reported_usage_once(wrapper: LLMWrapper) -> None:
+    from app.observability import begin_request, end_request
+
+    chunk = SimpleNamespace(
+        model="gpt-4o-mini",
+        choices=[SimpleNamespace(delta=SimpleNamespace(content="answer"), finish_reason="stop")],
+        usage=SimpleNamespace(prompt_tokens=1000, completion_tokens=500),
+    )
+    token = begin_request()
+    try:
+        with patch.object(wrapper.router, "completion", return_value=iter([chunk])) as provider:
+            assert list(wrapper.complete_stream(system_prompt="sys", user_message="usr")) == ["answer"]
+    finally:
+        metrics = end_request(token).as_dict()
+
+    assert metrics["llm_calls"] == 1
+    assert metrics["total_tokens"] == 1500
+    assert metrics["cost_usd"] == pytest.approx(0.00045)
+    assert provider.call_args.kwargs["stream_options"] == {"include_usage": True}
+
+
+def test_unknown_pricing_is_explicitly_logged() -> None:
+    from structlog.testing import capture_logs
+
+    with capture_logs() as logs:
+        cost = _estimate_cost("unpriced-model", 1000, 500)
+    assert cost == 0
+    assert any(entry["event"] == "model_not_in_pricing_table" for entry in logs)
